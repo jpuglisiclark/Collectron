@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { cardTitle, SEGMENTS, type Card, type CardData, type Match, type Parallel } from '../../shared/types.ts';
-import { api, money, photoUrl, pref, priced, setPref, shrink, toJpeg } from './api.ts';
+import { api, MAX_SIDE, money, photoUrl, pref, priced, setPref, shrink, toJpeg } from './api.ts';
 import { crop, draw, useCamera } from './camera.ts';
 import { grey, Steady } from './steady.ts';
 
@@ -9,6 +9,8 @@ export interface Item {
   key: number;
   state: 'busy' | 'added' | 'choose' | 'version' | 'none' | 'error' | 'same' | 'undone';
   text?: string;
+  /** Why a card wasn't recognized, if CardSight said. */
+  hint?: string;
   photo?: string;
   match?: Match;
   card?: Card;
@@ -37,7 +39,7 @@ export default function Scanner({ keySet, left, low, items, setItems, onCard, on
   const cam = useCamera(video, keySet);
   const [auto, setAuto] = useState<boolean>(() => pref('auto', true));
   const [prices, setPrices] = useState<boolean>(() => pref('prices', true));
-  const [segment, setSegment] = useState<string>(() => pref('segment', 'baseball'));
+  const [segment, setSegment] = useState<string>(() => pref('segment', ''));
   const [flash, setFlash] = useState(0);
   const steady = useRef(new Steady()), flying = useRef(0), lastId = useRef(items.find((i) => i.state === 'added' || i.state === 'version')?.card?.csId ?? '');
   /** The card whose back is photographed next. Scanning waits until that's done or cancelled. */
@@ -48,7 +50,7 @@ export default function Scanner({ keySet, left, low, items, setItems, onCard, on
 
   async function snap() {
     if (!video.current?.videoWidth) return;
-    const a = crop(video.current, frame.current!, backFor ? 0.04 : MARGIN), k = Math.min(1, 1600 / a.h), { c } = draw(video.current, a.w * k, a.h * k, a);
+    const a = crop(video.current, frame.current!, backFor ? 0.04 : MARGIN), k = Math.min(1, MAX_SIDE / a.h), { c } = draw(video.current, a.w * k, a.h * k, a);
     setFlash((n) => n + 1);
     if (backFor) saveBack(backFor, () => toJpeg(c)); else scan(await toJpeg(c), true);
   }
@@ -86,16 +88,16 @@ export default function Scanner({ keySet, left, low, items, setItems, onCard, on
       if (!r.matches.length) {
         // An empty table isn't worth a line when the camera is running by itself.
         if (!r.found && fromCamera && live.current.auto) return setItems((l) => l.filter((i) => i.key !== key));
-        return patch(key, { state: 'none', photo: r.photo, text: r.found ? 'Card not recognized' : 'No card in that photo' });
+        return patch(key, { state: 'none', photo: r.photo, hint: r.messages[0], text: r.found ? 'Card not recognized' : 'No card in that photo' });
       }
       const keys = [key, ...r.matches.slice(1).map(() => nextKey++)];
       setItems((l) => l.flatMap((i) => (i.key === key ? keys.map((k) => ({ key: k, state: 'busy' as const })) : [i])));
-      for (const [n, m] of r.matches.entries()) await settle(keys[n], m, r.photo, fromCamera && r.matches.length === 1);
+      for (const [n, m] of r.matches.entries()) await settle(keys[n], m, r.photo, fromCamera && r.matches.length === 1, r.messages[0]);
     } catch (e) { patch(key, { state: 'error', text: (e as Error).message }); } finally { flying.current--; onUsed(); }
   }
   /** Sure of the card: add it. Not sure: ask. */
-  async function settle(key: number, m: Match, photo: string, single: boolean) {
-    if (m.confidence === 'None') return patch(key, { state: 'none', photo, match: m, text: m.card?.set ? `Looks like ${cardTitle(m.card)}` : 'Card not recognized' });
+  async function settle(key: number, m: Match, photo: string, single: boolean, hint?: string) {
+    if (m.confidence === 'None') return patch(key, { state: 'none', photo, match: m, hint, text: m.card?.set ? `Looks like ${cardTitle(m.card)}` : 'Card not recognized' });
     if (m.confidence !== 'High') return patch(key, { state: 'choose', photo, match: m });
     if (single && live.current.auto && m.card!.csId === lastId.current) return patch(key, { state: 'same', photo, match: m });
     if (single) lastId.current = m.card!.csId!;
@@ -172,7 +174,7 @@ export default function Scanner({ keySet, left, low, items, setItems, onCard, on
                 <div>
                   {i.state === 'busy' && <b>Reading card…</b>}
                   {i.state === 'error' && <b>{i.text}</b>}
-                  {i.state === 'none' && <><b>{i.text}</b><div className="btns"><button onClick={() => onType({ ...i.match?.card, photo: i.photo }, i.key)}>Manual Search</button></div></>}
+                  {i.state === 'none' && <><b>{i.text}</b><small className="basis">{i.hint || 'Try once more without glare. If it still fails, CardSight may not know this set yet.'}</small><div className="btns"><button onClick={() => onType({ ...i.match?.card, photo: i.photo }, i.key)}>Manual Search</button></div></>}
                   {i.state === 'undone' && <b>Removed {c?.player}</b>}
                   {['added', 'version', 'same'].includes(i.state) && c && <><b>{c.player}</b><small>{[cardTitle(c), c.parallel, c.gradeCo && `${c.gradeCo} ${c.grade}`].filter(Boolean).join(' · ')}</small></>}
                   {i.state === 'added' && <small className="yes">{i.merged ? `You now have ${i.card!.qty}` : 'Added'}{i.card!.value !== null && ` · about ${money(i.card!.value)}`}</small>}

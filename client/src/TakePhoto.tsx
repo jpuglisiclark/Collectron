@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { shrink, toJpeg } from './api.ts';
+import { MAX_SIDE, shrink, toJpeg } from './api.ts';
 import { crop, draw, useCamera } from './camera.ts';
 
 /** Takes one picture of a card, or picks one already on the device. */
@@ -9,7 +9,7 @@ export default function TakePhoto({ side, onPhoto, onClose }: { side: 'front' | 
   function take() {
     const v = video.current!;
     if (!v.videoWidth) return;
-    const a = crop(v, guide.current!, 0.04), k = Math.min(1, 1600 / a.h), { c } = draw(v, a.w * k, a.h * k, a);
+    const a = crop(v, guide.current!, 0.04), k = Math.min(1, MAX_SIDE / a.h), { c } = draw(v, a.w * k, a.h * k, a);
     onPhoto(() => toJpeg(c));
   }
   const chosen = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onPhoto(() => shrink(f)); };

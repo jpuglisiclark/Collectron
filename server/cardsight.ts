@@ -16,6 +16,8 @@ export interface CardSight {
   parallels(cardId: string): Promise<Parallel[]>;
   price(card: Partial<CardData>): Promise<Price>;
   sets(year: string, manufacturer: string): Promise<any[]>;
+  /** Sets matching a search, and whether each can be scanned. One lookup; the scan checks are free. */
+  canScan(q: string): Promise<{ name: string; ok: boolean }[]>;
 }
 
 const str = (v: unknown) => (v == null ? '' : String(v));
@@ -68,13 +70,31 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
     throw new CardSightError(res.status === 404 ? 404 : 502, res.status === 404 ? 'CardSight has nothing for that card.' : 'CardSight had a problem. Try again.');
   }
   const id = encodeURIComponent;
+  /** Sport names by CardSight's id, asked for once. A card without its sport is better than no card. */
+  let sports: Promise<Map<string, string>> | null = null;
+  async function sportName(segmentId: unknown): Promise<string> {
+    if (!segmentId) return '';
+    sports ??= call('/catalog/segments', { take: '100' }).then((r) => new Map((r.segments ?? []).map((s: any) => [str(s.id), str(s.name)])));
+    try { return (await sports).get(str(segmentId)) ?? ''; } catch { sports = null; return ''; }
+  }
   return {
     async identify(jpeg, segment) {
-      const form = new FormData();
-      form.append('image', new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }), 'card.jpg');
-      const r = await call(`/identify/card${segment ? `/${id(segment)}` : ''}`, {}, { method: 'POST', body: form });
-      const matches = ((r.detections ?? []) as any[]).map((d) => toMatch(d, segment));
-      return { matches, found: Number(r.detectedCount ?? matches.length), messages: (r.messages ?? []).map((m: any) => str(m.message)) };
+      const look = async (seg: string) => {
+        const form = new FormData();
+        form.append('image', new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }), 'card.jpg');
+        const r = await call(`/identify/card${seg ? `/${id(seg)}` : ''}`, {}, { method: 'POST', body: form });
+        const matches: Match[] = [];
+        for (const d of (r.detections ?? []) as any[]) matches.push(toMatch(d, seg || (await sportName(d.card?.segmentId))));
+        const known = matches.some((m) => m.confidence !== 'None');
+        const found = Number(r.detectedCount ?? matches.length), messages: string[] = (r.messages ?? []).map((m: any) => str(m.message)).filter(Boolean);
+        if (found && !known) console.log(`Not recognized: ${seg || 'any sport'}, ${found} card(s) seen, set ${matches.map((m) => [m.card?.year, m.card?.set].filter(Boolean).join(' ')).filter(Boolean).join(', ') || 'unknown'}, request ${str(r.requestId)}${messages.length ? `, "${messages.join(' ')}"` : ''}`);
+        return { matches, found, messages, known };
+      };
+      const first = await look(segment);
+      // Choosing one sport hides every card from the others, so look again across all of them.
+      const second = segment && first.found && !first.known ? await look('').catch(() => null) : null;
+      const { known: _, ...best } = second?.known ? second : first;
+      return best;
     },
     async search(q, segment) {
       const r = await call('/catalog/search', { q, type: 'card', take: '20', segment });
@@ -95,6 +115,12 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
       if (second.value !== null) return { ...second, basis: second.basis === 'sales' ? 'rough' : second.basis, note: `${second.note}, matched by title` };
       const now = await call(`/marketplace/${id(c.csId!)}`, { ...only, listing_type: 'fixed', limit: '50' });
       return estimate(recordsFor(now, c.gradeCo, c.grade).filter((r) => r.listing_type === 'fixed').map((r) => toListing(r, true)));
+    },
+    async canScan(q) {
+      const r = await call('/catalog/search', { q, type: 'set', take: '15' }), out: { name: string; ok: boolean }[] = [];
+      // The free plan allows four requests a second.
+      for (const s of r.results ?? []) { await new Promise((ok) => setTimeout(ok, 300)); out.push({ name: [s.year, setName(s.releaseName, s.setName ?? s.name), s.segmentName && `(${s.segmentName})`].filter(Boolean).join(' '), ok: !!(await call(`/identify/check/set/${id(s.id)}`)).is_identifiable }); }
+      return out;
     },
     async sets(year, manufacturer) {
       return (await call('/catalog/sets', { year, manufacturer, take: '100' })).sets ?? [];

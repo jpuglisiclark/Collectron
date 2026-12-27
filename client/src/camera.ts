@@ -7,7 +7,7 @@ export function useCamera(video: RefObject<HTMLVideoElement>, enabled = true) {
     let stream: MediaStream | null = null, gone = false;
     const start = async () => {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
         if (gone) return s.getTracks().forEach((t) => t.stop());
         stream = s;
         video.current!.srcObject = s;

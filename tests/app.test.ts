@@ -74,6 +74,25 @@ describe('api', () => {
     expect((await ann.post('/api/scan?segment=../x').set('Content-Type', 'image/jpeg').send(JPEG)).status).toBe(400);
     expect((await ann.post('/api/scan?segment=').set('Content-Type', 'image/jpeg').send(Buffer.from('hello'))).status).toBe(400);
   });
+  it('finds a card from another sport than the one chosen', async () => {
+    const seen: string[] = [];
+    const f: any = async (u: string) => {
+      const p = new URL(u).pathname; seen.push(p);
+      if (p.endsWith('/segments')) return Response.json({ segments: [{ id: 'sh', name: 'Hockey' }] });
+      return Response.json(p.endsWith('/card') ? { detections: [{ confidence: 'High', card: { id: 'b', name: 'Ben Bishop', segmentId: 'sh' } }], detectedCount: 1 } : { detections: [], detectedCount: p.endsWith('/baseball') ? 1 : 0, messages: [{ type: 'warning', message: 'Glare' }] });
+    };
+    const cs = cardSight('k', undefined, f);
+    expect((await cs.identify(JPEG, 'baseball')).matches[0].card).toMatchObject({ player: 'Ben Bishop', sport: 'Hockey' });
+    expect(seen).toEqual(['/v1/identify/card/baseball', '/v1/identify/card', '/v1/catalog/segments']);
+    // The sport names are asked for once, and a photo with no card in it isn't tried twice.
+    seen.length = 0; await cs.identify(JPEG, '');
+    expect(await cs.identify(JPEG, 'hockey')).toMatchObject({ found: 0, messages: ['Glare'] });
+    expect(seen).toEqual(['/v1/identify/card', '/v1/identify/card/hockey']);
+  });
+  it('checks which sets can be scanned', async () => {
+    const f: any = async (u: string) => Response.json(u.includes('/check/set/') ? { is_identifiable: u.endsWith('s1') } : { results: [{ id: 's1', year: '2024', releaseName: 'Topps Now', name: 'Base Set', segmentName: 'Baseball' }, { id: 's2', year: '2016', releaseName: 'Upper Deck', setName: 'Shining Stars' }] });
+    expect(await cardSight('k', undefined, f).canScan('x')).toEqual([{ name: '2024 Topps Now (Baseball)', ok: true }, { name: '2016 Upper Deck - Shining Stars', ok: false }]);
+  });
   it('stops at the monthly limit and caches prices', async () => {
     const { ann, fetcher } = setup();
     expect((await ann.get('/api/price/c1')).body).toMatchObject({ value: 3, basis: 'sales' });

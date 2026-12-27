@@ -1,7 +1,7 @@
 export const SPORTS = ['Baseball', 'Basketball', 'Football', 'Hockey', 'Soccer', 'Golf', 'Tennis', 'Racing', 'Boxing', 'MMA', 'Wrestling', 'Other'];
 export const CONDITIONS = ['Gem mint', 'Mint', 'Near mint', 'Excellent', 'Very good', 'Good', 'Fair', 'Poor'];
 /** Sports the scanner can be narrowed to; '' looks across everything. */
-export const SEGMENTS: [string, string][] = [['baseball', 'Baseball'], ['basketball', 'Basketball'], ['football', 'Football'], ['hockey', 'Hockey'], ['soccer', 'Soccer'], ['', 'Any sport']];
+export const SEGMENTS: [string, string][] = [['', 'Any sport'], ['baseball', 'Baseball'], ['basketball', 'Basketball'], ['football', 'Football'], ['hockey', 'Hockey'], ['soccer', 'Soccer']];
 
 export const TEXT_FIELDS = ['player', 'sport', 'team', 'year', 'brand', 'set', 'number', 'parallel', 'serial', 'gradeCo', 'grade', 'cert', 'condition', 'location', 'notes', 'csId', 'parallelId', 'photo', 'back', 'valueNote'] as const;
 export const FLAG_FIELDS = ['rookie', 'auto', 'relic', 'review'] as const;

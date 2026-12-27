@@ -34,6 +34,9 @@ export const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFract
 export function pref<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(`cards-${key}`); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } }
 export function setPref(key: string, v: unknown) { try { localStorage.setItem(`cards-${key}`, JSON.stringify(v)); } catch { /* private mode */ } }
 
+/** Longest side of the pictures sent and kept. Small print needs the detail. */
+export const MAX_SIDE = 2000;
+
 /** A phone photo, turned upright and shrunk to a JPEG. */
 export async function shrink(file: Blob): Promise<Blob> {
   const url = URL.createObjectURL(file);
@@ -41,10 +44,10 @@ export async function shrink(file: Blob): Promise<Blob> {
     const im = new Image();
     im.src = url;
     await im.decode();
-    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    const k = Math.min(1, MAX_SIDE / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height);
     return await toJpeg(c);
   } catch { throw new Error('That photo could not be opened.'); } finally { URL.revokeObjectURL(url); }
 }
-export const toJpeg = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('That photo could not be used.'))), 'image/jpeg', 0.85));
+export const toJpeg = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('That photo could not be used.'))), 'image/jpeg', 0.88));

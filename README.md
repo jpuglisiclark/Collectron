@@ -35,6 +35,7 @@ It restarts with Docker. Your collection is in the `cards-data` volume and survi
 | Apply changes to `.env` | `docker compose up -d` |
 | Update to the latest version | `git pull`, then `docker compose up -d --build` |
 | See which Topps sets can be scanned | `docker compose exec cards node --import tsx server/coverage.ts 1973 2014` |
+| See whether a set can be scanned | `docker compose exec cards node --import tsx server/check.ts "2024 topps now"` |
 | Back up to the current folder | `docker compose stop`, `docker compose cp cards:/data ./backup`, `docker compose start` |
 
 ## Estimated values
@@ -63,6 +64,8 @@ Without sign-in, everyone who can reach the site shares one collection and spend
 ## CardSight lookups
 
 Each scan, search or list of versions is one lookup. A price is usually one more, and up to three for cards that rarely sell. Prices are remembered for a day. Turn off **Look up prices** in the scanner to make the plan last longer. The site stops at `CARDSIGHT_MONTHLY_CALLS` so a paid plan can't run into overage; it counts by calendar month (UTC), which may not match your billing date.
+
+**If cards aren't recognized,** leave the scanner on **Any sport**. With one sport chosen, a card that isn't found is looked up again across all sports, which costs a second lookup. `docker compose logs` shows a line for each card that wasn't recognized, and the set check above shows whether CardSight can scan its set at all.
 
 CardSight's terms don't allow copying its catalog into your own database. This app stores only cards you add, and never downloads set lists or CardSight's images; the pictures are your own photos.
 
