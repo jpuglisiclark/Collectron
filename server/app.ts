@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Authenticator } from './access.ts';
 import type { DB } from './db.ts';
 import { CardSightError, type CardSight } from './cardsight.ts';
-import { blankCard, FLAG_FIELDS, SEGMENTS, TEXT_FIELDS, type Card, type CardData, type Me, type Price } from '../shared/types.ts';
+import { blankCard, FLAG_FIELDS, SEGMENTS, TEXT_FIELDS, type Card, type CardData, type Me } from '../shared/types.ts';
 
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -131,24 +131,47 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
     if (!r) throw new HttpError(404, 'No photo');
     res.set('Cache-Control', 'private, max-age=31536000, immutable').type('jpeg').send(Buffer.from(r.jpeg));
   }));
+  // A short memory, so asking the same thing twice in a day doesn't spend a second lookup.
+  const memory = new Map<string, { at: number; value: Promise<unknown> }>();
+  function remember<T>(key: string, get: () => Promise<T>): Promise<T> {
+    const hit = memory.get(key);
+    if (hit && Date.now() - hit.at < DAY) return hit.value as Promise<T>;
+    if (memory.size > 5000) memory.clear();
+    const value = get();
+    memory.set(key, { at: Date.now(), value });
+    value.catch(() => memory.delete(key));
+    return value;
+  }
   app.get('/api/search', wrap(async (req, res) => {
     const q = String(req.query.q ?? '').trim().slice(0, 100);
     if (q.length < 2) throw new HttpError(400, 'Type at least two letters');
-    res.json(await needCs().search(q, segmentOf(req)));
+    const segment = segmentOf(req);
+    res.json(await remember(`search ${segment} ${q.toLowerCase()}`, () => needCs().search(q, segment)));
   }));
-  app.get('/api/parallels/:csId', wrap(async (req, res) => res.json(await needCs().parallels(req.params.csId))));
+  app.get('/api/parallels/:csId', wrap(async (req, res) => res.json(await remember(`versions ${req.params.csId}`, () => needCs().parallels(req.params.csId)))));
 
-  // A short cache, so opening the same card twice doesn't spend two lookups.
-  const prices = new Map<string, { at: number; price: Price }>();
   app.get('/api/price/:csId', wrap(async (req, res) => {
-    const card: Partial<CardData> = { csId: req.params.csId };
+    const card: Partial<CardData> = { csId: req.params.csId }, wide = req.query.wide === '1';
     for (const k of ['parallelId', 'parallel', 'gradeCo', 'grade', 'player', 'year', 'brand', 'set', 'number'] as const) card[k] = String(req.query[k] ?? '').slice(0, 200);
-    const key = JSON.stringify(card), hit = prices.get(key);
-    if (hit && Date.now() - hit.at < DAY) return res.json(hit.price);
-    const price = await needCs().price(card);
-    if (prices.size > 5000) prices.clear();
-    prices.set(key, { at: Date.now(), price });
-    res.json(price);
+    res.json(await remember(`price ${wide} ${JSON.stringify(card)}`, () => needCs().price(card, wide)));
+  }));
+  /** Fills in missing prices for many saved cards at once. */
+  app.post('/api/prices', wrap(async (req, res) => {
+    const user = userOf(req), ids = new Set<string>((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
+    const wanting = () => listCards(user).filter((c) => ids.has(c.id) && c.csId && c.value === null && c.valueAt === null);
+    const cards = wanting().slice(0, 100);
+    if (!cards.length) return res.json([]);
+    const prices = await needCs().prices(cards);
+    // The cards may have been edited or deleted while CardSight was answering.
+    const version = (c: Card) => [c.id, c.csId, c.parallelId, c.parallel, c.gradeCo, c.grade].join('|');
+    const now = new Map(wanting().map((c) => [version(c), c]));
+    res.json(cards.flatMap((old, i) => {
+      const c = now.get(version(old)), p = prices[i];
+      if (!c || !p) return [];
+      Object.assign(c, { value: p.value, valueAt: Date.now(), valueNote: p.note });
+      save(c.id, c);
+      return [c];
+    }));
   }));
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

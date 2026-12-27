@@ -84,6 +84,26 @@ describe('api', () => {
     expect((await ann.get('/api/me')).body).toMatchObject({ callsUsed: 3, callsLimit: 3 });
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
+  it('prices many cards with one or two lookups', async () => {
+    const sent: any[] = [];
+    const rec = (price: number, x = {}) => ({ price, listing_type: 'auction', title: 't', ...x });
+    const f: any = async (u: string, init: any) => {
+      const body = JSON.parse(init.body); sent.push([new URL(u).pathname, init.headers, body]);
+      return Response.json({ results: body.card_ids.map((id: string) => id === 'bad' ? { card_id: id, success: false } : { card_id: id, success: true, data: { raw: { records: id === 'none' ? [] : [rec(1), rec(2), rec(3), rec(50, { parallel_id: 'gold' }), rec(60, { parallel_id: 'gold' }), rec(70, { parallel_id: 'gold' })] }, graded: [{ company_name: 'PSA', grades: [{ grade_value: '9', records: [rec(9), rec(9), rec(9)] }] }] } }) });
+    };
+    const { ann, bob } = setup({ cardsight: (on: any) => cardSight('k', on, f), monthlyCalls: 10 });
+    const add = async (who: any, c: any) => (await who.post('/api/cards').send({ card: { player: 'A', ...c } })).body.card.id as string;
+    const ids = [await add(ann, { csId: 'a' }), await add(ann, { csId: 'a' }), await add(ann, { csId: 'none' }), await add(ann, { csId: 'bad' }), await add(ann, { csId: 'a', parallelId: 'gold', parallel: 'Gold' }), await add(ann, { csId: 'a', gradeCo: 'PSA', grade: '9' }), await add(ann, { csId: 'a', value: 5 }), await add(bob, { csId: 'a' })];
+    const got = new Map((await ann.post('/api/prices').send({ ids })).body.map((c: any) => [c.id, c.value]));
+    expect(ids.map((i) => got.get(i))).toEqual([2, 2, null, undefined, 60, 9, undefined, undefined]);
+    expect(sent.map((s) => s[0])).toEqual(['/v1/pricing/', '/v1/pricing/']);
+    expect(sent[0][1]).toMatchObject({ 'X-API-Key': 'k', 'Content-Type': 'application/json' });
+    expect(sent[0][2].card_ids.sort()).toEqual(['a', 'bad', 'none']);
+    expect((await ann.get('/api/me')).body.callsUsed).toBe(2);
+    // Nothing left to ask about, apart from the one CardSight had no answer for.
+    expect((await ann.post('/api/prices').send({ ids: ids.filter((_, i) => i !== 3) })).body).toEqual([]);
+    expect(sent).toHaveLength(2);
+  });
   it('works without a key, apart from scanning', async () => {
     const { ann } = setup({ cardsight: undefined });
     expect((await ann.get('/api/me')).body.keySet).toBe(false);
@@ -130,11 +150,21 @@ describe('helpers', () => {
   it('tries wider price sources only when it has to', async () => {
     const seen: string[] = [];
     const f: any = async (u: string) => { const p = new URL(u).pathname; seen.push(p); return Response.json(p.includes('marketplace') ? { raw: { records: [{ price: 2, listing_type: 'fixed', title: 'x' }, { price: null, listing_type: 'search', title: 'x' }] } } : {}); };
-    expect(await cardSight('k', undefined, f).price({ csId: 'c' })).toMatchObject({ value: 2, basis: 'asking' });
-    expect(seen).toEqual(['/v1/pricing/c', '/v1/pricing/search', '/v1/marketplace/c']);
+    expect(await cardSight('k', undefined, f).price({ csId: 'c' }, true)).toMatchObject({ value: 2, basis: 'asking' });
+    expect(seen).toEqual(['/v1/pricing/search', '/v1/marketplace/c']);
+    seen.length = 0;
+    expect(await cardSight('k', undefined, f).price({ csId: 'c' })).toMatchObject({ value: null });
+    expect(seen).toEqual(['/v1/pricing/c']);
   });
   it('makes a safe CSV', () => {
     expect(toCsv([{ ...blankCard(), id: '1', added: 0, player: '=HYPERLINK("x")', notes: 'a,b' }])).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+  it('does not photograph an empty table twice', () => {
+    const s = new Steady(), f = (seed: number) => Float32Array.from({ length: 1408 }, (_, i) => ((i * seed) % 7) * 30);
+    const hold = (x: Float32Array) => [1, 2, 3, 4, 5].filter(() => s.push(x)).length;
+    const table = f(1), a = f(2), b = f(3);
+    expect(hold(table)).toBe(1); s.blank(s.shot!);
+    expect([a, table, b, table].map(hold)).toEqual([1, 0, 1, 0]);
   });
   it('takes one picture per card held still', () => {
     const s = new Steady(), f = (seed: number) => Float32Array.from({ length: 1408 }, (_, i) => ((i * seed) % 7) * 30);

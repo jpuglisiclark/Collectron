@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { blankCard, cardTitle, CONDITIONS, type Card, type CardData, type Parallel, type Price } from '../../shared/types.ts';
-import { api, money, photoUrl, pref, priced } from './api.ts';
+import { api, money, photoUrl, priced } from './api.ts';
 import { versionOf } from './Scanner.tsx';
 import TakePhoto from './TakePhoto.tsx';
 
@@ -24,7 +24,7 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
   const [c, setC] = useState<Record<string, any>>(() => ({ ...blankCard(), ...start, qty: String(start.qty ?? 1), value: start.value ?? '' }));
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [taking, setTaking] = useState<'photo' | 'back' | null>(null);
   const [q, setQ] = useState(() => (start.id || start.player ? '' : start.set ? cardTitle(start) : '')), [hits, setHits] = useState<Partial<CardData>[] | null>(null);
-  const [vers, setVers] = useState<Parallel[] | null>(null), [price, setPrice] = useState<Price | null>(null);
+  const [vers, setVers] = useState<Parallel[] | null>(null), [price, setPrice] = useState<(Price & { wide: boolean }) | null>(null);
   useEffect(() => { dlg.current?.showModal(); }, []);
   useEffect(() => { if (!shown) setTaking(null); }, [shown]);
   const set = (p: Record<string, any>) => setC((o) => ({ ...o, ...p }));
@@ -32,12 +32,10 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
 
   const save = () => run(async () => { const body = { ...c, review: false } as any; onSave(start.id ? await api.edit(start.id, body) : (await api.add(body)).card); });
   const find = () => run(async () => setHits(await api.search(q, '')));
-  const lookUp = async (card: Record<string, any>) => { const p = await api.price(card); setPrice(p); if (p.value !== null) set(priced(p)); };
-  /** A different card or version makes the old price wrong, so replace it. */
+  const lookUp = (wide: boolean) => run(async () => { const p = await api.price(c, wide); setPrice({ ...p, wide }); if (p.value !== null || c.value === '') set({ ...priced(p), value: p.value ?? '' }); });
+  /** A different card or version makes the old price wrong, so drop it. A new one comes with the next batch, or from the button. */
   const become = (p: Record<string, any>) => {
-    const next = { ...c, ...p, value: '', valueAt: null, valueNote: '' };
-    setC(next); setHits(null); setVers(null); setPrice(null);
-    if (pref('prices', true)) run(() => lookUp(next));
+    set({ ...p, value: '', valueAt: null, valueNote: '' }); setHits(null); setVers(null); setPrice(null);
   };
   const take = ({ serial, rookie, auto, relic, ...known }: Partial<CardData>) => become({ ...known, parallel: '', parallelId: '', ...(known.csId === c.csId ? {} : { serial: '' }) });
   const ebay = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent([c.year, c.brand, c.set, c.player, c.number && `#${c.number}`, c.parallel, c.gradeCo, c.grade].filter(Boolean).join(' '))}&LH_Sold=1&LH_Complete=1`;
@@ -60,10 +58,11 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
           <label>Serial number<input name="f-serial" value={c.serial} autoComplete="off" autoCorrect="off" onChange={(e) => set({ serial: e.target.value })} /></label>
           <label>Estimated value ($)<input name="f-value" value={c.value} inputMode="decimal" autoComplete="off" onChange={(e) => { set({ value: e.target.value, valueAt: null, valueNote: '' }); setPrice(null); }} /></label>
           <div className="w6 pr">
-            {keySet && c.csId && <button disabled={busy} onClick={() => run(() => lookUp(c))}>Update price</button>}
+            {keySet && c.csId && <button disabled={busy} onClick={() => lookUp(false)}>{c.value === '' ? 'Get price now' : 'Update price'}</button>}
+            {keySet && c.csId && c.value === '' && c.valueAt && !price?.wide && <button disabled={busy} onClick={() => lookUp(true)}>Search wider</button>}
             <a href={ebay} target="_blank" rel="noopener noreferrer">Sold on eBay</a>
             {price ? <p>{price.value === null ? `${price.note}.` : `Based on ${price.note}.${price.low !== price.high ? ` Prices seen: ${money(price.low!)} to ${money(price.high!)}.` : ''}${price.basis === 'sales' ? '' : ' Treat this as a rough guide.'}`}</p>
-              : c.valueAt && <p>{c.valueNote ? `Based on ${c.valueNote}. ` : ''}Checked {new Date(c.valueAt).toLocaleDateString()}.</p>}
+              : c.valueAt && <p>{c.valueNote ? (c.value === '' ? `${c.valueNote}. ` : `Based on ${c.valueNote}. `) : ''}Checked {new Date(c.valueAt).toLocaleDateString()}.</p>}
           </div>
         </div>}
         {start.id && <button className="del" onClick={() => onDelete!(start as Card)}>Delete card</button>}
