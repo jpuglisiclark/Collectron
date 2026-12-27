@@ -12,7 +12,7 @@ export class CardSightError extends Error {
 }
 export interface CardSight {
   identify(jpeg: Buffer, segment: string): Promise<{ matches: Match[]; found: number; messages: string[] }>;
-  search(q: string, segment: string): Promise<Partial<CardData>[]>;
+  search(q: string, segment: string, opts?: { year?: string; take?: number }): Promise<Partial<CardData>[]>;
   parallels(cardId: string): Promise<Parallel[]>;
   price(card: Partial<CardData>): Promise<Price>;
   sets(year: string, manufacturer: string): Promise<any[]>;
@@ -96,8 +96,8 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
       const { known: _, ...best } = second?.known ? second : first;
       return best;
     },
-    async search(q, segment) {
-      const r = await call('/catalog/search', { q, type: 'card', take: '20', segment });
+    async search(q, segment, { year = '', take = 20 } = {}) {
+      const r = await call('/catalog/search', { q, type: 'card', take: String(take), segment, year });
       return (r.results ?? []).map((c: any) => ({ ...toCard({ id: c.id, name: c.name, year: c.year, manufacturer: c.manufacturerName, releaseName: c.releaseName, setName: c.setName, number: c.cardNumber }, ''), sport: str(c.segmentName) }));
     },
     async parallels(cardId) {

@@ -5,7 +5,9 @@ import path from 'node:path';
 import type { Authenticator } from './access.ts';
 import type { DB } from './db.ts';
 import { CardSightError, type CardSight } from './cardsight.ts';
-import { blankCard, FLAG_FIELDS, SEGMENTS, TEXT_FIELDS, type Card, type CardData, type Me, type Price } from '../shared/types.ts';
+import { matchRead, readCard } from './match.ts';
+import { ReaderError, type Reader } from './reader.ts';
+import { blankCard, FLAG_FIELDS, SEGMENTS, TEXT_FIELDS, type Card, type CardData, type Match, type Me, type Price } from '../shared/types.ts';
 
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -14,6 +16,8 @@ export interface AppOptions {
   db: DB;
   /** Built with the call counter below; undefined until an API key is set. */
   cardsight?: (onCall: () => void) => CardSight;
+  /** Reads cards from photos. Without it CardSight's own scanner is used. */
+  reader?: Reader;
   /** Without it everyone shares one collection, so only leave it off for private use. */
   auth?: Authenticator;
   /** Refuse to go over this many CardSight calls in a calendar month (UTC). 0 = no limit. */
@@ -40,7 +44,7 @@ function clean(input: any, base: CardData = blankCard()): CardData {
   return c;
 }
 
-export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: AppOptions) {
+export function createApp({ db, cardsight, reader, auth, monthlyCalls = 0, staticDir }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
   const callsUsed = () => ((db.prepare('SELECT n FROM calls WHERE month = ?').get(month()) as any)?.n as number) ?? 0;
@@ -85,7 +89,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   sweep();
   setInterval(sweep, DAY / 4).unref();
 
-  app.get('/api/me', wrap((req, res) => res.json({ email: auth ? userOf(req) : null, keySet: !!cs, callsUsed: callsUsed(), callsLimit: monthlyCalls } satisfies Me)));
+  app.get('/api/me', wrap((req, res) => res.json({ email: auth ? userOf(req) : null, keySet: !!cs, reader: !!reader, callsUsed: callsUsed(), callsLimit: monthlyCalls } satisfies Me)));
   app.get('/api/cards', wrap((req, res) => res.json(listCards(userOf(req)))));
 
   app.post('/api/cards', wrap((req, res) => {
@@ -122,8 +126,26 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
     return s;
   };
   app.post('/api/scan', jpegBody, wrap(async (req, res) => {
-    const jpeg = photoOf(req), r = await needCs().identify(jpeg, segmentOf(req));
-    res.json({ ...r, photo: r.found ? savePhoto(userOf(req), jpeg) : '' });
+    const jpeg = photoOf(req), user = userOf(req), cs = needCs();
+    if (!reader) {
+      const r = await cs.identify(jpeg, segmentOf(req));
+      return res.json({ ...r, photo: r.found ? savePhoto(user, jpeg) : '' });
+    }
+    // With `front`, this photo is the back of a card already photographed.
+    const front = String(req.query.front ?? ''), old: any = front && db.prepare('SELECT jpeg FROM photos WHERE id = ? AND user = ?').get(front, user);
+    if (front && !old) throw new HttpError(404, 'The front photo is gone. Scan the card again.');
+    const reads = await reader.read(old ? [Buffer.from(old.jpeg), jpeg] : [jpeg]);
+    const matches: Match[] = [], messages: string[] = [];
+    for (const r of old ? reads.slice(0, 1) : reads) {
+      // If CardSight is down or used up, what was read is still worth having.
+      try { matches.push(await matchRead(r, cs)); } catch (e) {
+        if (!(e instanceof CardSightError)) throw e;
+        matches.push({ confidence: 'None', card: null, options: [], parallels: [], read: readCard(r) });
+        if (!messages.length) messages.push(e.message);
+      }
+    }
+    const id = old || reads.length ? savePhoto(user, jpeg) : '';
+    res.json({ matches, found: matches.length, messages, ...(old ? { photo: front, back: id } : { photo: id }) });
   }));
   app.post('/api/photos', jpegBody, wrap((req, res) => res.status(201).json({ photo: savePhoto(userOf(req), photoOf(req)) })));
   app.get('/api/photos/:id', wrap((req, res) => {
@@ -157,7 +179,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
     app.get('*', (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
   }
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err instanceof HttpError || err instanceof CardSightError ? err.status : err?.type === 'entity.too.large' ? 413 : 500;
+    const status = err instanceof HttpError || err instanceof CardSightError || err instanceof ReaderError ? err.status : err?.type === 'entity.too.large' ? 413 : 500;
     if (status === 500) console.error(err);
     res.status(status).json({ error: status === 500 ? 'Something went wrong' : status === 413 ? 'That photo is too large' : err.message });
   });

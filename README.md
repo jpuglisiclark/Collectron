@@ -1,16 +1,16 @@
 # Collectron
 
-Hold a sports card up to your phone and it's identified by [CardSight AI](https://cardsight.ai), given an estimated value, and added to your collection. Export to Excel, CSV or JSON.
+Hold a sports card up to your phone and it's read by [Claude](https://platform.claude.com), matched in [CardSight AI](https://cardsight.ai)'s catalog, given an estimated value, and added to your collection. Export to Excel, CSV or JSON.
 
-- **Sure matches are added by themselves**, with Undo. If the card or its parallel is uncertain, the app asks.
+- **Sure matches are added by themselves**, with Undo. If the card or its parallel is uncertain, the app asks. **Scan the back** reads both sides together, which usually settles the year and number.
 - **Another copy** of a plain card raises its quantity. Graded and numbered cards always get their own entry.
 - **Each person has their own collection**, tied to the email they sign in with.
-- **Front and back photos** can be kept for every card. The back photo isn't sent to CardSight.
+- **Front and back photos** can be kept for every card.
 - **Manual Search** finds a card by name when there's nothing to scan. Card details from CardSight can't be typed over. If a search doesn't have the card, **Add it myself** lets you type it in.
 
 ## Run it with Docker
 
-You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and a free CardSight API key.
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) a free CardSight API key, and a [Claude Console](https://platform.claude.com) API key (paid per scan, separate from a Claude app subscription).
 
 1. Get the code:
 
@@ -18,7 +18,7 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and a
    git clone https://github.com/jpuglisiclark/Collectron.git
    ```
 
-2. In the `Collectron` folder, copy `.env.example` to `.env` and paste your key after `CARDSIGHT_API_KEY=`.
+2. In the `Collectron` folder, copy `.env.example` to `.env` and paste your keys after `ANTHROPIC_API_KEY=` and `CARDSIGHT_API_KEY=`.
 3. Start it:
 
    ```bash
@@ -61,11 +61,21 @@ The live camera only works over **https**, so the phone needs a real address. If
 
 Without sign-in, everyone who can reach the site shares one collection and spends your CardSight plan.
 
+## Scanning and what it costs
+
+Each photo goes to Claude, which reports the player, year, set and number it can read. The app then searches CardSight for that card. It's added by itself only when one card fits everything that was read, including a printed year or a card number; otherwise you choose. If CardSight has nothing, the typed-in form opens with the details filled in.
+
+- **Your card photos are sent to Anthropic** to be read. They aren't sent to CardSight.
+- `docker compose logs` shows what was read from each photo and how many tokens it used. Set a monthly spend limit in the Claude Console.
+- With **Scan by itself** on, every new view in front of the camera is a paid read, even with no card in it.
+- Change `CLAUDE_MODEL` in `.env` for a more capable, more expensive model.
+- Without `ANTHROPIC_API_KEY`, CardSight's own scanner is used instead.
+
 ## CardSight lookups
 
-Each scan, search or list of versions is one lookup. A price is usually one more, and up to three for cards that rarely sell. Prices are remembered for a day. Turn off **Look up prices** in the scanner to make the plan last longer. The site stops at `CARDSIGHT_MONTHLY_CALLS` so a paid plan can't run into overage; it counts by calendar month (UTC), which may not match your billing date.
+A scan is usually one lookup, and up to three when the card is hard to find, plus one for its versions if it looks like a parallel. A search or list of versions is one. A price is usually one more, and up to three for cards that rarely sell. Prices are remembered for a day. Turn off **Look up prices** in the scanner to make the plan last longer. The site stops at `CARDSIGHT_MONTHLY_CALLS` so a paid plan can't run into overage; it counts by calendar month (UTC), which may not match your billing date.
 
-**If cards aren't recognized,** leave the scanner on **Any sport**. With one sport chosen, a card that isn't found is looked up again across all sports, which costs a second lookup. `docker compose logs` shows a line for each card that wasn't recognized, and the set check above shows whether CardSight can scan its set at all.
+**If you use CardSight's own scanner,** leave the scanner on **Any sport**. With one sport chosen, a card that isn't found is looked up again across all sports, which costs a second lookup. `docker compose logs` shows a line for each card that wasn't recognized, and the set check above shows whether CardSight can scan its set at all.
 
 CardSight's terms don't allow copying its catalog into your own database. This app stores only cards you add, and never downloads set lists or CardSight's images; the pictures are your own photos.
 
@@ -80,6 +90,6 @@ npm test
 npm run typecheck
 ```
 
-- `server/`: Express + SQLite. `cardsight.ts` is the only file that talks to CardSight.
+- `server/`: Express + SQLite. `reader.ts` is the only file that talks to Claude, and `cardsight.ts` the only one that talks to CardSight. `match.ts` decides which catalog card fits.
 - `client/`: React + Vite. `steady.ts` decides when the camera takes a picture.
 - `shared/`: types and the export formats.

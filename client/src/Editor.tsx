@@ -26,7 +26,7 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [taking, setTaking] = useState<'photo' | 'back' | null>(null);
   const [q, setQ] = useState(() => (start.id || start.player ? '' : start.set ? cardTitle(start) : '')), [hits, setHits] = useState<Partial<CardData>[] | null>(null);
   const [vers, setVers] = useState<Parallel[] | null>(null), [price, setPrice] = useState<Price | null>(null);
-  const [typed, setTyped] = useState(() => !!start.id && !start.csId);
+  const [typed, setTyped] = useState(() => !!(start.id || start.player) && !start.csId);
   useEffect(() => { dlg.current?.showModal(); }, []);
   useEffect(() => { if (!shown) setTaking(null); }, [shown]);
   const set = (p: Record<string, any>) => setC((o) => ({ ...o, ...p }));

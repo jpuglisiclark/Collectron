@@ -19,7 +19,8 @@ export const api = {
   add: (card: Partial<CardData> & { added?: number }, merge = false) => call<{ card: Card; merged: boolean }>('/cards', json('POST', { card, merge })),
   edit: (id: string, card: Partial<CardData>) => call<Card>(`/cards/${id}`, json('PATCH', card)),
   remove: (id: string) => call(`/cards/${id}`, { method: 'DELETE' }),
-  scan: (b: Blob, segment: string) => call<ScanResult>(`/scan?${q({ segment })}`, jpeg(b)),
+  /** `front`: the photo this one is the back of. */
+  scan: (b: Blob, segment: string, front = '') => call<ScanResult>(`/scan?${q({ segment, front })}`, jpeg(b)),
   photo: (b: Blob) => call<{ photo: string }>('/photos', jpeg(b)),
   search: (text: string, segment: string) => call<Partial<CardData>[]>(`/search?${q({ q: text, segment })}`),
   parallels: (csId: string) => call<Parallel[]>(`/parallels/${encodeURIComponent(csId)}`),

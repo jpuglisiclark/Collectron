@@ -3,6 +3,8 @@ import request from 'supertest';
 import { createApp } from '../server/app.ts';
 import { cardSight, recordsFor, toMatch } from '../server/cardsight.ts';
 import { estimate, sameCard, type Listing } from '../server/pricing.ts';
+import { matchRead, rank } from '../server/match.ts';
+import { claudeReader, type CardRead } from '../server/reader.ts';
 import { openDb } from '../server/db.ts';
 import { toCsv } from '../shared/export.ts';
 import { blankCard } from '../shared/types.ts';
@@ -21,6 +23,67 @@ function setup(opts: any = {}) {
   return { app, db, fetcher, ann: as('ann@x.com'), bob: as('bob@x.com') };
 }
 const scan = (u: any) => u.post('/api/scan?segment=baseball').set('Content-Type', 'image/jpeg').send(JPEG);
+
+const read = (r: Partial<CardRead>): CardRead => ({ player: '', team: '', sport: '', year: '', yearPrinted: false, brand: '', set: '', insert: '', number: '', parallel: '', serial: '', rookie: false, auto: false, relic: false, gradeCo: '', grade: '', cert: '', ...r });
+const cat = (year: string, set: string, number: string, player = 'Ben Bishop', brand = 'Upper Deck') => ({ csId: `${year}${number}`, year, set, number, player, brand, sport: 'Hockey' });
+const bishops = [cat('2016-17', 'Upper Deck - Shining Stars', 'SS-41'), cat('2014-15', 'Upper Deck - Shining Stars', 'SS-19')];
+const bishop = read({ player: 'BEN BISHOP', brand: 'Upper Deck', set: 'Upper Deck', insert: 'Shining Stars', team: 'Lightning' });
+
+describe('reading with Claude', () => {
+  it('asks when the front leaves two years open, and knows once the back is read', () => {
+    expect(rank(bishop, bishops)).toMatchObject({ sure: false, cards: [{}, {}] });
+    expect(rank(read({ ...bishop, year: '2016', yearPrinted: true, number: 'SS41' }), bishops)).toEqual({ sure: true, cards: [bishops[0]] });
+    // A guess at the year only changes the order.
+    expect(rank(read({ ...bishop, year: '2014-15' }), bishops)).toMatchObject({ sure: false, cards: [{ year: '2014-15' }, { year: '2016-17' }] });
+  });
+  it('never settles for another product, year or player', () => {
+    const now = read({ player: 'Jackson Holliday', brand: 'Topps', set: 'Topps Now', year: '2024', yearPrinted: true });
+    expect(rank(now, [cat('2026', 'Topps Now Road to Opening Day', 'OD-8', 'Jackson Holliday', 'Topps'), cat('2024', 'Topps Update', 'US50', 'Jackson Holliday', 'Topps')]).cards).toEqual([]);
+    expect(rank(bishop, [{ ...bishops[0], player: 'Kari Lehtonen' }]).cards).toEqual([]);
+    const trout = read({ player: 'Mike Trout', brand: 'Topps', set: 'Topps Series 1', year: '2014', yearPrinted: true });
+    const list = [cat('2014', 'Topps', '1', 'Mike Trout', 'Topps'), cat('2014', 'Topps', '364', 'Mike Trout', 'Topps'), cat('2014', 'Topps Chrome', '1', 'Mike Trout', 'Topps')];
+    expect(rank(trout, list)).toMatchObject({ sure: false, cards: [{ number: '1', set: 'Topps' }, { number: '364' }] });
+    expect(rank(read({ ...trout, number: '1' }), list)).toMatchObject({ sure: true, cards: [{ number: '1', set: 'Topps' }] });
+    // A number that isn't in the set was probably misread.
+    expect(rank(read({ ...trout, number: '7' }), list).sure).toBe(false);
+  });
+  it('searches without the number, and keeps what makes this copy special', async () => {
+    const search = vi.fn(async (..._: any[]) => [bishops[0]]), parallels = vi.fn(async () => [{ id: 'a', name: 'Red' }, { id: 'b', name: 'Gold', numberedTo: 50 }]);
+    const m = await matchRead(read({ ...bishop, year: '2016-17', yearPrinted: true, number: 'SS-41', parallel: 'Gold', serial: '12/50' }), { search, parallels } as any);
+    expect(search.mock.calls).toEqual([['BEN BISHOP Upper Deck Shining Stars', '', { year: '2016-17', take: 100 }]]);
+    expect(m).toMatchObject({ confidence: 'High', card: { player: 'Ben Bishop', team: 'Lightning', serial: '12/50' }, parallels: [{ id: 'b' }, { id: 'a' }] });
+  });
+  it('reads a front, then both sides, without using CardSight to scan', async () => {
+    const photos: Buffer[][] = [], reader = { read: async (p: Buffer[]) => { photos.push(p); return [bishop]; } };
+    const { ann, bob, fetcher } = setup({ reader, status: 429 });
+    const front = (await scan(ann)).body;
+    // CardSight failed, but what was read isn't lost.
+    expect(front).toMatchObject({ found: 1, matches: [{ confidence: 'None', read: { player: 'BEN BISHOP', set: 'Upper Deck - Shining Stars' } }] });
+    expect(front.messages[0]).toMatch(/CardSight is limiting/);
+    const side = (u: any) => u.post(`/api/scan?front=${front.photo}`).set('Content-Type', 'image/jpeg').send(JPEG);
+    const both = (await side(ann)).body;
+    expect(both.photo).toBe(front.photo);
+    expect((await ann.get(`/api/photos/${both.back}`)).status).toBe(200);
+    expect(photos.map((p) => p.length)).toEqual([1, 2]);
+    expect((await side(bob)).status).toBe(404);
+    expect(fetcher.mock.calls.every(([u]) => !String(u).includes('identify'))).toBe(true);
+  });
+  it('sends the photo to Claude and explains failures', async () => {
+    const answer = (stop_reason: string, text: string) => Response.json({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason, content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } });
+    const seen: any[] = [], via = (res: () => Response) => claudeReader('claude-key', 'claude-haiku-5-5', (async (u: any, i: any) => { seen.push([String(u), new Headers(i.headers).get('authorization'), JSON.parse(i.body)]); return res(); }) as any).read([JPEG]);
+    expect(await via(() => answer('end_turn', JSON.stringify({ cards: [bishop] })))).toEqual([bishop]);
+    const [url, key, body] = seen[0];
+    expect([url, key, body.model, body.messages[0].content[0].source.data]).toEqual(['https://api.anthropic.com/v1/messages', 'Bearer claude-key', 'claude-haiku-5-5', JPEG.toString('base64')]);
+    expect(body.output_config).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(via(() => answer('refusal', ''))).rejects.toThrow(/Try again/);
+    await expect(via(() => answer('max_tokens', '{"cards": ['))).rejects.toThrow(/Try again/);
+    const bad = (status: number, message: string) => via(() => Response.json({ type: 'error', error: { type: 'x', message } }, { status }));
+    await expect(bad(401, 'invalid x-api-key')).rejects.toThrow(/ANTHROPIC_API_KEY/);
+    await expect(bad(400, 'Your credit balance is too low')).rejects.toThrow(/out of credit/);
+    quiet.mockRestore();
+  });
+});
 
 describe('api', () => {
   it('needs sign-in', async () => {

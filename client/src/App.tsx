@@ -53,7 +53,7 @@ export default function App() {
 
   return (
     <>
-      {tab === 'scan' && <Scanner keySet={me.keySet} left={me.keySet && me.callsLimit > 0 ? Math.max(0, me.callsLimit - me.callsUsed) : null} low={me.callsUsed >= me.callsLimit * 0.8} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
+      {tab === 'scan' && <Scanner keySet={me.keySet} reader={me.reader} left={me.keySet && me.callsLimit > 0 ? Math.max(0, me.callsLimit - me.callsUsed) : null} low={me.callsUsed >= me.callsLimit * 0.8} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
       <Editor key={find.n} page shown={tab === 'search'} start={find.start} keySet={me.keySet} onClose={() => search()} onUsed={used} onSave={found} />
       {tab === 'cards' && (
         <>

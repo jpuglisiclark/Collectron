@@ -27,11 +27,13 @@ export interface Match {
   /** Other cards it might be. */
   options: Partial<CardData>[];
   parallels: Parallel[];
+  /** What Claude read off the card, for typing it in when the catalog doesn't have it. */
+  read?: Partial<CardData>;
 }
-export interface ScanResult { photo: string; matches: Match[]; found: number; messages: string[] }
+export interface ScanResult { photo: string; back?: string; matches: Match[]; found: number; messages: string[] }
 /** `basis` runs from solid (recent sales) to shaky (asking prices only). */
 export interface Price { value: number | null; basis: 'sales' | 'rough' | 'asking' | 'none'; note: string; low: number | null; high: number | null }
-export interface Me { email: string | null; keySet: boolean; callsUsed: number; callsLimit: number }
+export interface Me { email: string | null; keySet: boolean; /** Claude reads the cards; otherwise CardSight does. */ reader: boolean; callsUsed: number; callsLimit: number }
 
 export const cardTitle = (c: Partial<CardData>) =>
   [c.year, c.brand && !c.set?.toLowerCase().startsWith(c.brand.toLowerCase()) ? c.brand : '', c.set, c.number && `#${c.number.replace(/^#/, '')}`].filter(Boolean).join(' ');
