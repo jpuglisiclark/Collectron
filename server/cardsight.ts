@@ -14,13 +14,8 @@ export interface CardSight {
   identify(jpeg: Buffer, segment: string): Promise<{ matches: Match[]; found: number; messages: string[] }>;
   search(q: string, segment: string): Promise<Partial<CardData>[]>;
   parallels(cardId: string): Promise<Parallel[]>;
-  /** From the card's own history: one lookup. `wide` is for when that's empty: other listings, up to two. */
-  price(card: Partial<CardData>, wide?: boolean): Promise<Price>;
-  /** Prices up to 100 cards with one or two lookups in all. Null where CardSight had no answer. */
-  prices(cards: Partial<CardData>[]): Promise<(Price | null)[]>;
+  price(card: Partial<CardData>): Promise<Price>;
   sets(year: string, manufacturer: string): Promise<any[]>;
-  /** Calls CardSight has counted this month, across every key on the account. */
-  usage(): Promise<number>;
 }
 
 const str = (v: unknown) => (v == null ? '' : String(v));
@@ -54,17 +49,14 @@ export function recordsFor(r: any, gradeCo = '', grade = ''): any[] {
   const group = gradeCo ? (r.graded ?? []).find((g: any) => norm(g.company_name) === norm(gradeCo))?.grades?.find((x: any) => norm(x.grade_value) === norm(grade.split(' ')[0])) : r.raw;
   return group?.records ?? [];
 }
-/** Is this listing the same version (parallel) as the card? */
-const sameVersion = (r: any, c: Partial<CardData>) =>
-  c.parallelId ? r.parallel_id === c.parallelId : c.parallel ? str(r.parallel_name).toLowerCase() === c.parallel.toLowerCase() : !r.parallel_id;
 
 export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher: typeof fetch = fetch): CardSight {
-  async function call(path: string, query: Record<string, string> = {}, init: RequestInit = {}, counted = true) {
-    if (counted) onCall();
+  async function call(path: string, query: Record<string, string> = {}, init: RequestInit = {}) {
+    onCall();
     const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== ''));
     let res: Response;
     try {
-      res = await fetcher(`https://api.cardsight.ai/v1${path}${q.size ? `?${q}` : ''}`, { ...init, headers: { ...init.headers, 'X-API-Key': apiKey }, signal: AbortSignal.timeout(30_000) });
+      res = await fetcher(`https://api.cardsight.ai/v1${path}${q.size ? `?${q}` : ''}`, { ...init, headers: { 'X-API-Key': apiKey }, signal: AbortSignal.timeout(30_000) });
     } catch {
       throw new CardSightError(502, 'CardSight could not be reached. Try again in a moment.');
     }
@@ -76,38 +68,7 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
     throw new CardSightError(res.status === 404 ? 404 : 502, res.status === 404 ? 'CardSight has nothing for that card.' : 'CardSight had a problem. Try again.');
   }
   const id = encodeURIComponent;
-  const price: CardSight['price'] = async (c, wide = false) => {
-    const only = { parallel_id: c.parallelId || 'null', grade_id: c.gradeCo ? '' : 'null' };
-    if (!wide) {
-      const all = await call(`/pricing/${id(c.csId!)}`, { ...only, listing_type: 'both', period: 'all', limit: '500' });
-      return estimate(recordsFor(all, c.gradeCo, c.grade).map((r) => toListing(r)));
-    }
-    const titles = await call('/pricing/search', { q: titleQuery(c), listing_type: 'both', period: 'all', limit: '200' });
-    const second = estimate((titles.results ?? []).filter((r: any) => sameCard(r, c)).map((r: any) => toListing(r)));
-    if (second.value !== null) return { ...second, basis: second.basis === 'sales' ? 'rough' : second.basis, note: `${second.note}, matched by title` };
-    const now = await call(`/marketplace/${id(c.csId!)}`, { ...only, listing_type: 'fixed', limit: '50' });
-    return estimate(recordsFor(now, c.gradeCo, c.grade).filter((r) => r.listing_type === 'fixed').map((r) => toListing(r, true)));
-  };
   return {
-    price,
-    async prices(cards) {
-      const out: (Price | null)[] = cards.map(() => null);
-      // Plain cards share a filter, which leaves all 50 listings per card for the version we want.
-      const plain = (c: Partial<CardData>) => !c.parallelId && !c.parallel && !c.gradeCo;
-      for (const group of [true, false]) {
-        const at = cards.flatMap((c, i) => (c.csId && plain(c) === group ? [i] : []));
-        const ids = [...new Set(at.map((i) => cards[i].csId!))];
-        if (at.length === 1) { out[at[0]] = await price(cards[at[0]]).catch((e) => { if (e.status === 404) return null; throw e; }); continue; }
-        if (!ids.length) continue;
-        const r = await call('/pricing/', {}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ card_ids: ids, listing_type: 'both', period: 'all', limit: 50, ...(group ? { parallel_id: null, grade_id: null } : {}) }) });
-        const found = new Map((r.results ?? []).filter((x: any) => x.success && x.data).map((x: any) => [x.card_id, x.data]));
-        for (const i of at) {
-          const c = cards[i], data = found.get(c.csId!);
-          if (data) out[i] = estimate(recordsFor(data, c.gradeCo, c.grade).filter((x) => sameVersion(x, c)).map((x) => toListing(x)));
-        }
-      }
-      return out;
-    },
     async identify(jpeg, segment) {
       const form = new FormData();
       form.append('image', new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }), 'card.jpg');
@@ -123,11 +84,17 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
       const r = await call(`/catalog/cards/${id(cardId)}`);
       return (r.parallels ?? []).filter((p: any) => !p.isPartial || (p.cards ?? []).includes(cardId)).map(toParallel);
     },
-    async usage() {
-      // The answer also holds the API key, so take the number and nothing else.
-      const n = Number((await call('/subscription/', {}, {}, false)).calls ?? NaN);
-      if (!Number.isFinite(n) || n < 0) throw new CardSightError(502, 'CardSight did not say how much of the plan is used.');
-      return n;
+    async price(c) {
+      const only = { parallel_id: c.parallelId || 'null', grade_id: c.gradeCo ? '' : 'null' };
+      // Each step is another lookup, so stop as soon as there's something to go on.
+      const all = await call(`/pricing/${id(c.csId!)}`, { ...only, listing_type: 'both', period: 'all', limit: '500' });
+      const first = estimate(recordsFor(all, c.gradeCo, c.grade).map((r) => toListing(r)));
+      if (first.value !== null) return first;
+      const titles = await call('/pricing/search', { q: titleQuery(c), listing_type: 'both', period: 'all', limit: '200' });
+      const second = estimate((titles.results ?? []).filter((r: any) => sameCard(r, c)).map((r: any) => toListing(r)));
+      if (second.value !== null) return { ...second, basis: second.basis === 'sales' ? 'rough' : second.basis, note: `${second.note}, matched by title` };
+      const now = await call(`/marketplace/${id(c.csId!)}`, { ...only, listing_type: 'fixed', limit: '50' });
+      return estimate(recordsFor(now, c.gradeCo, c.grade).filter((r) => r.listing_type === 'fixed').map((r) => toListing(r, true)));
     },
     async sets(year, manufacturer) {
       return (await call('/catalog/sets', { year, manufacturer, take: '100' })).sets ?? [];

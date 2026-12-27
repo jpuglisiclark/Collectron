@@ -26,28 +26,6 @@ export default function App() {
   const gone = useCallback((id: string) => setCards((l) => l!.filter((c) => c.id !== id)), []);
   const say = (text: string, undo?: () => void) => { setToast({ text, undo }); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(null), undo ? 8000 : 4000); };
 
-  // Prices are fetched for many cards at once, because each request costs one lookup however many
-  // cards are in it. While cards are still being added, wait for a pause or a full batch.
-  const [pricing, setPricing] = useState(false), tried = useRef(new Set<string>());
-  const version = (c: Card) => [c.id, c.csId, c.parallelId, c.gradeCo, c.grade].join('|');
-  const unpriced = useMemo(() => (me?.keySet ? cards ?? [] : []).filter((c) => c.csId && c.value === null && c.valueAt === null && !c.review), [cards, me?.keySet]);
-  async function getPrices(list: Card[]) {
-    const some = list.slice(0, 100);
-    some.forEach((c) => tried.current.add(version(c)));
-    setPricing(true);
-    try {
-      const done = new Map((await api.prices(some.map((c) => c.id))).map((c) => [c.id, c]));
-      setCards((l) => l!.map((c) => done.get(c.id) ?? c));
-      setItems((l) => l.map((i) => (i.card && done.has(i.card.id) ? { ...i, card: done.get(i.card.id) } : i)));
-    } catch (e) { say((e as Error).message); } finally { setPricing(false); used(); }
-  }
-  const latest = useRef(getPrices); latest.current = getPrices;
-  useEffect(() => {
-    const next = unpriced.filter((c) => !tried.current.has(version(c)));
-    if (!next.length || pricing) return;
-    const t = setTimeout(() => { if (pref('prices', true)) latest.current(next); }, tab === 'cards' || next.length >= 50 ? 1500 : 30_000);
-    return () => clearTimeout(t);
-  }, [unpriced, pricing, tab]);
   const chips = useMemo(() => FILTERS.map(([k, l, f]) => ({ k, l, n: (cards ?? []).filter(f).length })).filter((x) => x.n), [cards]);
   const active = chips.some((x) => x.k === filt) ? filt : 'all';
   const shown = useMemo(() => {
@@ -75,7 +53,7 @@ export default function App() {
 
   return (
     <>
-      {tab === 'scan' && <Scanner keySet={me.keySet} left={me.keySet && me.callsLimit > 0 ? Math.max(0, me.callsLimit - me.callsUsed) : null} known={me.usageKnown} low={me.callsUsed >= me.callsLimit * 0.8} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
+      {tab === 'scan' && <Scanner keySet={me.keySet} left={me.keySet && me.callsLimit > 0 ? Math.max(0, me.callsLimit - me.callsUsed) : null} low={me.callsUsed >= me.callsLimit * 0.8} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
       <Editor key={find.n} page shown={tab === 'search'} start={find.start} keySet={me.keySet} onClose={() => search()} onUsed={used} onSave={found} />
       {tab === 'cards' && (
         <>
@@ -88,7 +66,6 @@ export default function App() {
               <div className="tools"><input id="q" type="search" placeholder="Search" aria-label="Search your cards" value={q} onChange={(e) => { setQ(e.target.value); setMax(60); }} />
                 <select aria-label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value); setPref('sort', e.target.value); }}><option value="new">Newest</option><option value="player">Player</option><option value="year">Year</option><option value="value">Value</option></select>
                 <button onClick={() => setExp(true)}>Export</button></div>
-              {unpriced.length > 0 && <button className="ask" disabled={pricing} onClick={() => getPrices(unpriced)}>{pricing ? 'Getting prices…' : `Get prices for ${unpriced.length} ${unpriced.length === 1 ? 'card' : 'cards'}`}</button>}
               <div className="chips">{chips.map((x) => <button key={x.k} aria-pressed={x.k === active} onClick={() => { setFilt(x.k); setMax(60); }}>{x.l} {x.n}</button>)}</div>
               <div id="list">{shown.slice(0, max).map((c) => {
                 const bits = [c.parallel, c.serial, c.gradeCo && `${c.gradeCo} ${c.grade}`, c.rookie && 'Rookie', c.auto && 'Auto', c.relic && 'Relic', c.value !== null && money(c.value)].filter(Boolean).join(' · ');

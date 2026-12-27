@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { cardTitle, SEGMENTS, type Card, type CardData, type Match, type Parallel } from '../../shared/types.ts';
-import { api, money, photoUrl, pref, setPref, shrink, toJpeg } from './api.ts';
+import { api, money, photoUrl, pref, priced, setPref, shrink, toJpeg } from './api.ts';
 import { crop, draw, useCamera } from './camera.ts';
 import { grey, Steady } from './steady.ts';
 
@@ -23,7 +23,6 @@ interface Props {
   /** CardSight lookups left this month; null when there's no limit. */
   left: number | null;
   low: boolean;
-  known: boolean;
   /** Kept by the app, so the list survives a visit to another tab. */
   items: Item[];
   setItems: Dispatch<SetStateAction<Item[]>>;
@@ -33,7 +32,7 @@ interface Props {
   onUsed: () => void;
 }
 
-export default function Scanner({ keySet, left, low, known, items, setItems, onCard, onGone, onType, onUsed }: Props) {
+export default function Scanner({ keySet, left, low, items, setItems, onCard, onGone, onType, onUsed }: Props) {
   const video = useRef<HTMLVideoElement>(null), frame = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null);
   const cam = useCamera(video, keySet);
   const [auto, setAuto] = useState<boolean>(() => pref('auto', true));
@@ -47,11 +46,11 @@ export default function Scanner({ keySet, left, low, known, items, setItems, onC
 
   const patch = (key: number, p: Partial<Item>) => setItems((l) => l.map((i) => (i.key === key ? { ...i, ...p } : i)));
 
-  function snap() {
+  async function snap() {
     if (!video.current?.videoWidth) return;
     const a = crop(video.current, frame.current!, backFor ? 0.04 : MARGIN), k = Math.min(1, 1600 / a.h), { c } = draw(video.current, a.w * k, a.h * k, a);
     setFlash((n) => n + 1);
-    if (backFor) saveBack(backFor, () => toJpeg(c)); else scan(toJpeg(c), true);
+    if (backFor) saveBack(backFor, () => toJpeg(c)); else scan(await toJpeg(c), true);
   }
   const look = () => { const { g, c } = draw(video.current!, 32, 44, crop(video.current!, frame.current!, MARGIN)); return grey(g.getImageData(0, 0, c.width, c.height).data); };
   function shutter() {
@@ -78,14 +77,13 @@ export default function Scanner({ keySet, left, low, known, items, setItems, onC
     return () => clearInterval(t);
   }, [cam, auto]);
 
-  async function scan(jpeg: Promise<Blob>, fromCamera: boolean) {
-    const key = nextKey++, view = steady.current.shot;
+  async function scan(jpeg: Blob, fromCamera: boolean) {
+    const key = nextKey++;
     flying.current++;
     setItems((l) => [{ key, state: 'busy' as const }, ...l].slice(0, 60));
     try {
-      const r = await api.scan(await jpeg, live.current.segment);
+      const r = await api.scan(jpeg, live.current.segment);
       if (!r.matches.length) {
-        if (!r.found && fromCamera && live.current.auto && view) steady.current.blank(view);
         // An empty table isn't worth a line when the camera is running by itself.
         if (!r.found && fromCamera && live.current.auto) return setItems((l) => l.filter((i) => i.key !== key));
         return patch(key, { state: 'none', photo: r.photo, text: r.found ? 'Card not recognized' : 'No card in that photo' });
@@ -110,12 +108,22 @@ export default function Scanner({ keySet, left, low, known, items, setItems, onC
       const r = await api.add({ ...card, photo, ...(sure ? versionOf(m.parallels[0]) : {}), review: ask }, true);
       onCard(r.card);
       patch(key, { state: ask ? 'version' : 'added', card: r.card, merged: r.merged, match: m, photo });
+      if (!ask) price(key, r.card);
     } catch (e) { patch(key, { state: 'error', text: (e as Error).message }); }
+  }
+  async function price(key: number, c: Card) {
+    if (!live.current.prices || !c.csId || c.valueAt) return;
+    try {
+      const p = await api.price(c);
+      if (p.value === null) return;
+      const card = await api.edit(c.id, priced(p));
+      onCard(card); patch(key, { card });
+    } catch { /* the card is saved; its price can be fetched later */ } finally { onUsed(); }
   }
   async function pickVersion(i: Item, p: Parallel | null) {
     try {
       const card = await api.edit(i.card!.id, { ...(p ? versionOf(p) : { parallel: '', parallelId: '' }), review: false });
-      onCard(card); patch(i.key, { state: 'added', card, text: undefined });
+      onCard(card); patch(i.key, { state: 'added', card, text: undefined }); price(i.key, card);
     } catch (e) { patch(i.key, { text: (e as Error).message }); }
   }
   async function undo(i: Item) {
@@ -130,7 +138,7 @@ export default function Scanner({ keySet, left, low, known, items, setItems, onC
   async function files(list: FileList | null) {
     if (backFor) { const f = list?.[0]; if (f) await saveBack(backFor, () => shrink(f)); return; }
     for (const f of [...(list ?? [])].slice(0, 30)) {
-      try { await scan(shrink(f), false); } catch (e) { setItems((l) => [{ key: nextKey++, state: 'error', text: (e as Error).message }, ...l]); }
+      try { await scan(await shrink(f), false); } catch (e) { setItems((l) => [{ key: nextKey++, state: 'error', text: (e as Error).message }, ...l]); }
     }
   }
   const change = <T,>(k: string, set: (v: T) => void) => (v: T) => { set(v); setPref(k, v); };
@@ -139,7 +147,7 @@ export default function Scanner({ keySet, left, low, known, items, setItems, onC
     <div className="scan">
       <div className={`view ${cam}`}>
         <video ref={video} playsInline muted />
-        {left !== null && <p className={`left${low ? ' few' : ''}`}>{known ? '' : 'About '}{left.toLocaleString()} {left === 1 ? 'lookup' : 'lookups'} left</p>}
+        {left !== null && <p className={`left${low ? ' few' : ''}`}>{left.toLocaleString()} {left === 1 ? 'lookup' : 'lookups'} left</p>}
         {cam === 'on' && <><div className="guide" ref={frame}><i /><i /><i /><i /></div>{flash > 0 && <div className="flash" key={flash} />}<p className="tip">{backFor ? `Turn ${backFor.card!.player} over, then tap the button.` : auto ? 'Hold a card in the frame. It scans by itself.' : 'Line up a card, then tap the button.'}</p></>}
         {cam === 'starting' && <p className="msg">Starting the camera…</p>}
         {cam === 'off' && <div className="msg"><h2>{keySet ? 'Camera not available' : 'Scanning is not set up yet'}</h2><p>{keySet ? (window.isSecureContext ? 'Allow camera access for this site in your browser settings, or use photos instead.' : 'The live camera needs a secure https address. Photos still work here.') : 'Add your CardSight API key on the server, then restart it.'}</p></div>}
@@ -167,8 +175,8 @@ export default function Scanner({ keySet, left, low, known, items, setItems, onC
                   {i.state === 'none' && <><b>{i.text}</b><div className="btns"><button onClick={() => onType({ ...i.match?.card, photo: i.photo }, i.key)}>Manual Search</button></div></>}
                   {i.state === 'undone' && <b>Removed {c?.player}</b>}
                   {['added', 'version', 'same'].includes(i.state) && c && <><b>{c.player}</b><small>{[cardTitle(c), c.parallel, c.gradeCo && `${c.gradeCo} ${c.grade}`].filter(Boolean).join(' · ')}</small></>}
-                  {i.state === 'added' && <small className="yes">{i.merged ? `You now have ${i.card!.qty}` : 'Added'}{i.card!.value !== null ? ` · about ${money(i.card!.value)}` : i.card!.valueAt ? ' · no price found' : prices && i.card!.csId && ' · price to follow'}</small>}
-                  {i.state === 'added' && i.card!.value !== null && i.card!.valueNote && <small className="basis">Based on {i.card!.valueNote}</small>}
+                  {i.state === 'added' && <small className="yes">{i.merged ? `You now have ${i.card!.qty}` : 'Added'}{i.card!.value !== null && ` · about ${money(i.card!.value)}`}</small>}
+                  {i.state === 'added' && i.card!.valueNote && <small className="basis">Based on {i.card!.valueNote}</small>}
                   {i.state === 'same' && <div className="btns"><small>Same card again?</small><button onClick={() => add(i.key, i.match!, i.match!.card!, i.photo)}>Add another copy</button></div>}
                   {i.state === 'version' && <div className="btns"><small>Added. Which version is it?</small>{i.match!.parallels.slice(0, 6).map((p) => <button key={p.id} onClick={() => pickVersion(i, p)}>{p.name}{p.numberedTo ? ` /${p.numberedTo}` : ''}</button>)}<button onClick={() => pickVersion(i, null)}>Base</button></div>}
                   {['added', 'version'].includes(i.state) && <><div className="btns"><button className="bk" disabled={i.saving} aria-pressed={backFor?.key === i.key} onClick={() => { setBackFor(i); if (cam !== 'on') file.current!.click(); }}>{i.card!.back && <img src={photoUrl(i.card!.back)} alt="" />}{i.saving ? 'Saving back…' : i.card!.back ? 'Change back photo' : 'Add back photo'}</button></div>{i.text && <small className="err">{i.text}</small>}</>}
