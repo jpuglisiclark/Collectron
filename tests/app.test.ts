@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../server/app.ts';
+import { cardSight, toMatch, toPrice } from '../server/cardsight.ts';
+import { openDb } from '../server/db.ts';
+import { toCsv } from '../shared/export.ts';
+import { blankCard } from '../shared/types.ts';
+import { Steady } from '../client/src/steady.ts';
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+const judge = { confidence: 'High', card: { id: 'c1', setId: 's1', year: '2014', manufacturer: 'Topps', releaseName: 'Topps', setName: 'Base Set', name: 'Mike Trout', number: '1', attributes: ['Rookie'], parallelSuggestions: [{ id: 'p1', name: 'Gold', numberedTo: 2014, confidence: 'High' }] }, grading: { company: { name: 'PSA' }, grade: { value: '10' }, certNumber: '123' } };
+const replies: Record<string, any> = {
+  '/v1/identify/card/baseball': { success: true, detections: [judge], detectedCount: 1 },
+  '/v1/pricing/c1': { raw: { records: [{ price: 5 }, { price: 1 }, { price: 3 }] }, graded: [{ company_name: 'PSA', grades: [{ grade_value: '10', records: [{ price: 100 }, { price: 200 }] }] }] },
+};
+function setup(opts: any = {}) {
+  const fetcher = vi.fn(async (url: any, _init?: any) => { const u = new URL(url); return replies[u.pathname] ? Response.json(replies[u.pathname]) : Response.json({ error: 'x' }, { status: opts.status ?? 404 }); });
+  const app = createApp({ db: openDb(':memory:'), cardsight: (on) => cardSight('secret-key', on, fetcher as any), auth: async (r) => r.header('x-user') ?? null, monthlyCalls: 3, ...opts });
+  const as = (u: string) => ({ get: (p: string) => request(app).get(p).set('x-user', u), post: (p: string) => request(app).post(p).set('x-user', u), patch: (p: string) => request(app).patch(p).set('x-user', u), del: (p: string) => request(app).delete(p).set('x-user', u) });
+  return { app, fetcher, ann: as('ann@x.com'), bob: as('bob@x.com') };
+}
+const scan = (u: any) => u.post('/api/scan?segment=baseball').set('Content-Type', 'image/jpeg').send(JPEG);
+
+describe('api', () => {
+  it('needs sign-in', async () => {
+    const { app } = setup();
+    expect((await request(app).get('/api/cards')).status).toBe(401);
+    expect((await request(app).get('/api/health')).status).toBe(200);
+  });
+  it('scans, saves, and keeps people apart', async () => {
+    const { ann, bob, fetcher } = setup();
+    const s = (await scan(ann)).body;
+    expect(s.matches[0]).toMatchObject({ confidence: 'High', card: { player: 'Mike Trout', csId: 'c1', set: 'Topps', gradeCo: 'PSA', grade: '10', rookie: true }, parallels: [{ name: 'Gold', numberedTo: 2014 }] });
+    expect(fetcher.mock.calls[0][1].headers['X-API-Key']).toBe('secret-key');
+    expect(JSON.stringify(s)).not.toContain('secret-key');
+    const { card } = (await ann.post('/api/cards').send({ card: { ...s.matches[0].card, photo: s.photo } })).body;
+    expect((await ann.get(`/api/photos/${s.photo}`)).status).toBe(200);
+    expect((await bob.get(`/api/photos/${s.photo}`)).status).toBe(404);
+    expect((await bob.get('/api/cards')).body).toEqual([]);
+    expect((await bob.patch(`/api/cards/${card.id}`).send({ player: 'x' })).status).toBe(404);
+    expect((await bob.del(`/api/cards/${card.id}`)).status).toBe(404);
+    // Someone else's photo can't be attached either.
+    expect((await bob.post('/api/cards').send({ card: { player: 'x', photo: s.photo } })).body.card.photo).toBe('');
+    expect((await ann.del(`/api/cards/${card.id}`)).status).toBe(200);
+  });
+  it('adds copies to the quantity, but never for numbered or graded cards', async () => {
+    const { ann } = setup();
+    const add = async (c: any) => (await ann.post('/api/cards').send({ card: { player: 'A', csId: 'c1', ...c }, merge: true })).body;
+    expect((await add({})).merged).toBe(false);
+    expect(await add({})).toMatchObject({ merged: true, card: { qty: 2 } });
+    expect((await add({ parallelId: 'p1' })).merged).toBe(false);
+    for (let i = 0; i < 2; i++) { expect((await add({ serial: '1/5' })).merged).toBe(false); expect((await add({ gradeCo: 'PSA' })).merged).toBe(false); }
+  });
+  it('cleans what it is sent', async () => {
+    const { ann } = setup();
+    const { card } = (await ann.post('/api/cards').send({ card: { player: ' A ', qty: '-3', paid: '$1,200.50', evil: 1, rookie: 'yes' } })).body;
+    expect(card).toMatchObject({ player: 'A', qty: 3, paid: 1200.5, rookie: false });
+    expect(card.evil).toBeUndefined();
+    expect((await ann.post('/api/cards').send({ card: {} })).status).toBe(400);
+    expect((await ann.post('/api/scan?segment=../x').set('Content-Type', 'image/jpeg').send(JPEG)).status).toBe(400);
+    expect((await ann.post('/api/scan?segment=').set('Content-Type', 'image/jpeg').send(Buffer.from('hello'))).status).toBe(400);
+  });
+  it('stops at the monthly limit and caches prices', async () => {
+    const { ann, fetcher } = setup();
+    expect((await ann.get('/api/price/c1')).body).toMatchObject({ median: 3, count: 3 });
+    await ann.get('/api/price/c1');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await scan(ann); await scan(ann);
+    expect((await scan(ann)).status).toBe(429);
+    expect((await ann.get('/api/me')).body).toMatchObject({ callsUsed: 3, callsLimit: 3 });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it('works without a key, apart from scanning', async () => {
+    const { ann } = setup({ cardsight: undefined });
+    expect((await ann.get('/api/me')).body.keySet).toBe(false);
+    expect((await scan(ann)).status).toBe(503);
+  });
+  it('explains a refused key', async () => {
+    const { ann } = setup({ status: 401 });
+    expect((await ann.get('/api/parallels/c1')).body.error).toMatch(/API key/);
+  });
+});
+describe('helpers', () => {
+  it('reads partial matches', () => {
+    expect(toMatch({ confidence: 'High', card: {} }, '')).toMatchObject({ confidence: 'None', card: null });
+    expect(toMatch({ confidence: 'High', card: { setId: 's', year: '1973', releaseName: 'Topps' } }, '')).toMatchObject({ confidence: 'None', card: { year: '1973' } });
+  });
+  it('prices graded cards from their own grade', () => {
+    expect(toPrice(replies['/v1/pricing/c1'], 'PSA', '10 OC').median).toBe(150);
+    expect(toPrice(replies['/v1/pricing/c1'], 'PSA', '4').median).toBe(null);
+  });
+  it('makes a safe CSV', () => {
+    expect(toCsv([{ ...blankCard(), id: '1', added: 0, player: '=HYPERLINK("x")', notes: 'a,b' }])).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+  it('takes one picture per card held still', () => {
+    const s = new Steady(), f = (seed: number) => Float32Array.from({ length: 1408 }, (_, i) => ((i * seed) % 7) * 30);
+    const feed = (x: Float32Array, n: number) => Array.from({ length: n }, () => s.push(x)).filter(Boolean).length;
+    expect(feed(new Float32Array(1408).fill(90), 10)).toBe(0);
+    expect(feed(f(3), 20)).toBe(1);
+    expect(feed(f(5), 20)).toBe(1);
+  });
+});

@@ -1,0 +1,22 @@
+# A fixed name, so the collection stays put if this folder is renamed or moved.
+name: collectron
+
+services:
+  cards:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8080"
+      DB_PATH: /data/cards.db
+    ports:
+      # Only this computer (and a Cloudflare Tunnel running on it) can reach the site directly.
+      - "127.0.0.1:${HOST_PORT:-3002}:8080"
+    volumes:
+      - cards-data:/data
+
+volumes:
+  cards-data:
