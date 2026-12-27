@@ -38,7 +38,7 @@ export default function App() {
   const search = (start: Partial<Card> = {}, from?: number) => { setFind((f) => ({ n: f.n + 1, start, from })); setTab('search'); };
   function found(c: Card) {
     put(c); say(`${c.player} added.`);
-    if (find.from) { setItems((l) => l.map((i) => (i.key === find.from ? { ...i, state: 'added', card: c, merged: false } : i))); setTab('scan'); }
+    if (find.from) { setItems((l) => l.map((i) => (i.key === find.from ? { ...i, state: 'added', text: undefined, card: c, merged: false } : i))); setTab('scan'); }
     setFind((f) => ({ n: f.n + 1, start: {} }));
   }
   async function del(c: Card) {

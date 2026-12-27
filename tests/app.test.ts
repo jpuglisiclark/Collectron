@@ -16,9 +16,9 @@ const replies: Record<string, any> = {
 };
 function setup(opts: any = {}) {
   const fetcher = vi.fn(async (url: any, _init?: any) => { const u = new URL(url); return replies[u.pathname] ? Response.json(replies[u.pathname]) : Response.json({ error: 'x' }, { status: opts.status ?? 404 }); });
-  const app = createApp({ db: openDb(':memory:'), cardsight: (on) => cardSight('secret-key', on, fetcher as any), auth: async (r) => r.header('x-user') ?? null, monthlyCalls: 3, ...opts });
+  const db = openDb(':memory:'), app = createApp({ db, cardsight: (on) => cardSight('secret-key', on, fetcher as any), auth: async (r) => r.header('x-user') ?? null, monthlyCalls: 3, ...opts });
   const as = (u: string) => ({ get: (p: string) => request(app).get(p).set('x-user', u), post: (p: string) => request(app).post(p).set('x-user', u), patch: (p: string) => request(app).patch(p).set('x-user', u), del: (p: string) => request(app).delete(p).set('x-user', u) });
-  return { app, fetcher, ann: as('ann@x.com'), bob: as('bob@x.com') };
+  return { app, db, fetcher, ann: as('ann@x.com'), bob: as('bob@x.com') };
 }
 const scan = (u: any) => u.post('/api/scan?segment=baseball').set('Content-Type', 'image/jpeg').send(JPEG);
 
@@ -43,6 +43,19 @@ describe('api', () => {
     // Someone else's photo can't be attached either.
     expect((await bob.post('/api/cards').send({ card: { player: 'x', photo: s.photo } })).body.card.photo).toBe('');
     expect((await ann.del(`/api/cards/${card.id}`)).status).toBe(200);
+  });
+  it('keeps a front and a back, and clears out only unused photos', async () => {
+    const { ann, bob, db } = setup();
+    const up = async (who: any) => (await who.post('/api/photos').set('Content-Type', 'image/jpeg').send(JPEG)).body.photo as string;
+    const [front, back, spare, theirs] = [await up(ann), await up(ann), await up(ann), await up(bob)];
+    const { card } = (await ann.post('/api/cards').send({ card: { player: 'A', photo: front } })).body;
+    expect((await ann.patch(`/api/cards/${card.id}`).send({ back: theirs })).body.back).toBe('');
+    expect((await ann.patch(`/api/cards/${card.id}`).send({ back })).body).toMatchObject({ photo: front, back });
+    db.exec('UPDATE photos SET created = 0');
+    createApp({ db });
+    const left = (db.prepare('SELECT id FROM photos').all() as any[]).map((r) => r.id);
+    expect(left.sort()).toEqual([front, back].sort());
+    expect(left).not.toContain(spare);
   });
   it('adds copies to the quantity, but never for numbered or graded cards', async () => {
     const { ann } = setup();

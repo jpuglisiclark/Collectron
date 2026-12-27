@@ -3,12 +3,12 @@ export const CONDITIONS = ['Gem mint', 'Mint', 'Near mint', 'Excellent', 'Very g
 /** Sports the scanner can be narrowed to; '' looks across everything. */
 export const SEGMENTS: [string, string][] = [['baseball', 'Baseball'], ['basketball', 'Basketball'], ['football', 'Football'], ['hockey', 'Hockey'], ['soccer', 'Soccer'], ['', 'Any sport']];
 
-export const TEXT_FIELDS = ['player', 'sport', 'team', 'year', 'brand', 'set', 'number', 'parallel', 'serial', 'gradeCo', 'grade', 'cert', 'condition', 'location', 'notes', 'csId', 'parallelId', 'photo', 'valueNote'] as const;
+export const TEXT_FIELDS = ['player', 'sport', 'team', 'year', 'brand', 'set', 'number', 'parallel', 'serial', 'gradeCo', 'grade', 'cert', 'condition', 'location', 'notes', 'csId', 'parallelId', 'photo', 'back', 'valueNote'] as const;
 export const FLAG_FIELDS = ['rookie', 'auto', 'relic', 'review'] as const;
 type Text = Record<(typeof TEXT_FIELDS)[number], string>;
 type Flags = Record<(typeof FLAG_FIELDS)[number], boolean>;
 
-/** A card in someone's collection. csId and parallelId are CardSight's ids. */
+/** A card in someone's collection. `photo` (the front) and `back` are ids of stored photos. csId and parallelId are CardSight's ids. */
 export interface CardData extends Text, Flags {
   qty: number;
   paid: number | null;

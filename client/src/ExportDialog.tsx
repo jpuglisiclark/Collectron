@@ -18,7 +18,7 @@ export default function ExportDialog({ all, shown, onCard, onClose }: { all: Car
   const save = (kind: 'xlsx' | 'csv' | 'json') => {
     if (kind === 'xlsx') download(`${name}.xlsx`, toXlsx(list) as BlobPart, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     if (kind === 'csv') download(`${name}.csv`, toCsv(list), 'text/csv');
-    if (kind === 'json') download(`${name}.json`, JSON.stringify({ exported: localDay(Date.now()), cards: list.map(({ id, photo, review, ...c }) => c) }, null, 2), 'application/json');
+    if (kind === 'json') download(`${name}.json`, JSON.stringify({ exported: localDay(Date.now()), cards: list.map(({ id, photo, back, review, ...c }) => c) }, null, 2), 'application/json');
     setMsg(`${list.length} cards exported.`);
   };
   async function load(f: File) {
@@ -26,7 +26,7 @@ export default function ExportDialog({ all, shown, onCard, onClose }: { all: Car
     try {
       const cards = JSON.parse(await f.text())?.cards;
       if (!Array.isArray(cards)) throw new Error('That is not a card collection file.');
-      for (const c of cards) { onCard((await api.add({ ...c, photo: '', review: false })).card); setMsg(`Added ${++n} of ${cards.length}…`); }
+      for (const c of cards) { onCard((await api.add({ ...c, photo: '', back: '', review: false })).card); setMsg(`Added ${++n} of ${cards.length}…`); }
       setMsg(`${n} cards added.`);
     } catch (e) { setMsg(`${e instanceof SyntaxError ? 'That file could not be read.' : (e as Error).message}${n ? ` ${n} cards were added first.` : ''}`); }
   }

@@ -22,11 +22,11 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
   const dlg = useRef<HTMLDialogElement>(null);
   // Fields being typed in are text until the server cleans them.
   const [c, setC] = useState<Record<string, any>>(() => ({ ...blankCard(), ...start, qty: String(start.qty ?? 1), value: start.value ?? '' }));
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [taking, setTaking] = useState(false);
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [taking, setTaking] = useState<'photo' | 'back' | null>(null);
   const [q, setQ] = useState(() => (start.id || start.player ? '' : start.set ? cardTitle(start) : '')), [hits, setHits] = useState<Partial<CardData>[] | null>(null);
   const [vers, setVers] = useState<Parallel[] | null>(null), [price, setPrice] = useState<Price | null>(null);
   useEffect(() => { dlg.current?.showModal(); }, []);
-  useEffect(() => { if (!shown) setTaking(false); }, [shown]);
+  useEffect(() => { if (!shown) setTaking(null); }, [shown]);
   const set = (p: Record<string, any>) => setC((o) => ({ ...o, ...p }));
   const run = async (fn: () => Promise<void>) => { setErr(''); setBusy(true); try { await fn(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); onUsed(); } };
 
@@ -47,7 +47,7 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
     <>
       <div className="dh">{page ? <h1>Manual Search</h1> : <h2>Edit card</h2>}{page ? (c.player || c.photo || hits) && <button disabled={busy} onClick={onClose}>Clear</button> : <button onClick={onClose}>Cancel</button>}</div>
       <div className="db">
-        {(c.player || c.photo) && <button className="shot" disabled={busy} onClick={() => setTaking(true)}>{c.photo ? <img src={photoUrl(c.photo)} alt="Your card" /> : null}<span>{c.photo ? 'Change photo' : 'Add a photo'}</span></button>}
+        {(c.player || c.photo) && <div className="shots">{([['photo', 'front'], ['back', 'back']] as const).map(([k, side]) => <button key={k} className="shot" disabled={busy} onClick={() => setTaking(k)}>{c[k] ? <img src={photoUrl(c[k])} alt={`The ${side} of your card`} /> : null}<span>{c[k] ? 'Change' : 'Add'} {side} photo</span></button>)}</div>}
         {keySet ? <form className="find" onSubmit={(e) => { e.preventDefault(); find(); }}><input name="find" type="search" aria-label="Manually search" placeholder="Manually search" autoComplete="off" autoCorrect="off" value={q} onChange={(e) => setQ(e.target.value)} /><button disabled={busy || q.trim().length < 2}>Search</button></form> : !start.id && <p>Manual Search needs a CardSight API key on the server.</p>}
         {!c.player && !hits && keySet && <p className="basis">Try the year, set and player, or the card number.</p>}
         {hits && <div className="hits">{hits.length ? hits.map((h) => <button key={h.csId} disabled={busy} onClick={() => take(h)}><b>{h.player}</b><small>{[cardTitle(h), h.sport].filter(Boolean).join(' · ')}</small></button>) : <p>Nothing found. Try fewer words.</p>}</div>}
@@ -70,9 +70,9 @@ export default function Editor({ start, keySet, page, shown = true, onSave, onDe
       </div>
       {err && <p className="err" role="alert">{err}</p>}
       {c.player && <div className="df"><button className="go" disabled={busy} onClick={save}>{start.id ? 'Save' : 'Add to collection'}</button></div>}
-      {taking && <TakePhoto onClose={() => setTaking(false)} onPhoto={(get) => { setTaking(false); run(async () => { const { photo } = await api.photo(await get()); set({ photo }); }); }} />}
+      {taking && <TakePhoto side={taking === 'back' ? 'back' : 'front'} onClose={() => setTaking(null)} onPhoto={(get) => { setTaking(null); run(async () => { const { photo } = await api.photo(await get()); set({ [taking]: photo }); }); }} />}
     </>
   );
   return page ? <div className="page" style={shown ? undefined : { display: 'none' }}>{body}</div>
-    : <dialog ref={dlg} className="sheet" aria-label="Edit card" onCancel={(e) => { e.preventDefault(); if (taking) setTaking(false); else onClose(); }}>{body}</dialog>;
+    : <dialog ref={dlg} className="sheet" aria-label="Edit card" onCancel={(e) => { e.preventDefault(); if (taking) setTaking(null); else onClose(); }}>{body}</dialog>;
 }

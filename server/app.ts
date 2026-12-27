@@ -73,7 +73,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
     return toCard(r);
   };
   const listCards = (user: string) => (db.prepare('SELECT * FROM cards WHERE user = ? ORDER BY added DESC').all(user) as any[]).map(toCard);
-  const ownPhoto = (user: string, c: CardData) => { if (c.photo && !db.prepare('SELECT 1 FROM photos WHERE id = ? AND user = ?').get(c.photo, user)) c.photo = ''; };
+  const ownPhoto = (user: string, c: CardData) => { for (const k of ['photo', 'back'] as const) if (c[k] && !db.prepare('SELECT 1 FROM photos WHERE id = ? AND user = ?').get(c[k], user)) c[k] = ''; };
   const save = (id: string, c: CardData) => { const { id: _i, added: _a, ...data } = c as Card; db.prepare('UPDATE cards SET data = ? WHERE id = ?').run(JSON.stringify(data), id); };
   const savePhoto = (user: string, jpeg: Buffer) => {
     const id = crypto.randomUUID();
@@ -81,7 +81,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
     return id;
   };
   /** Photos that never became a card, or whose card was deleted, go after a day (so Undo works). */
-  const sweep = () => db.prepare(`DELETE FROM photos WHERE created < ? AND id NOT IN (SELECT json_extract(data, '$.photo') FROM cards WHERE json_extract(data, '$.photo') <> '')`).run(Date.now() - DAY);
+  const sweep = () => db.prepare(`DELETE FROM photos WHERE created < ? AND id NOT IN (${['photo', 'back'].map((k) => `SELECT json_extract(data, '$.${k}') FROM cards WHERE json_extract(data, '$.${k}') <> ''`).join(' UNION ')})`).run(Date.now() - DAY);
   sweep();
   setInterval(sweep, DAY / 4).unref();
 
