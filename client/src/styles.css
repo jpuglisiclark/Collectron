@@ -25,7 +25,7 @@ header h1{font-size:34px}.tot{margin:6px 0 0}.tot b{font-size:22px}
 .txt{padding:8px 3px 2px;flex:1;overflow-wrap:anywhere}.txt h3{font-size:21px}.txt p{margin:3px 0 0;font-size:14px}
 .more{display:block;margin:20px auto}
 .empty{display:grid;justify-items:center;text-align:center;gap:10px;padding-block:48px}.empty img{border-radius:28px}.empty h2{font-size:34px;margin-top:12px}.empty p{margin:0;max-width:34ch;color:var(--dim)}
-nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1.5px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px}
+nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1.5px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 nav button{min-height:52px;padding:0 6px}nav [aria-pressed=true]{box-shadow:inset 0 -4px var(--red)}
 .low-calls{position:fixed;inset:auto 0 var(--foot);margin:0;text-align:center;font-size:14px;background:var(--sun);color:var(--dark);z-index:4;padding:3px}
 .toast{position:fixed;inset:auto 16px calc(var(--foot) + 12px);margin:auto;max-width:480px;background:var(--dark);color:#fff;border:1px solid #67536f;border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:10px;z-index:9;min-height:52px}.toast span{flex:1}.toast button{background:var(--sun);color:var(--dark)}
@@ -47,11 +47,16 @@ nav button{min-height:52px;padding:0 6px}nav [aria-pressed=true]{box-shadow:inse
 .items img,.ph{width:44px;height:62px;object-fit:cover;border-radius:5px;background:var(--soft);flex:none}.busy .ph{animation:p 1s infinite alternate}@keyframes p{to{opacity:.4}}
 .yes{color:var(--ok);font-weight:600}.error b,.err{color:var(--err)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center}.btns>small{flex-basis:100%}.items .btns button{text-align:left;padding-block:4px}
+/* manual search, laid out like a dialog but above the tabs */
+.page{position:relative;height:calc(100dvh - var(--foot));display:flex;flex-direction:column}.page .dh{justify-content:center}.page .dh h1{font-size:34px}
+.page .dh>*{max-width:none}.page .db,.page .df,.page>.err{width:100%;max-width:640px;margin-inline:auto}.page .df{padding-bottom:10px}
+.take{position:absolute;inset:0;z-index:3;background:var(--bg);display:flex;flex-direction:column}.take .view{flex:1;min-height:0}.take .guide{height:min(74%,130vw)}.take .ctl{padding:12px 16px;width:100%;max-width:700px;margin:auto}.take .msg button{color:var(--ink)}
+dialog .take{padding-bottom:env(safe-area-inset-bottom,0px)}
 /* dialogs */
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(640px,100%);max-width:100%;max-height:100%;height:100%;margin:auto}
 dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#1d1226b0}
 .low{height:fit-content;margin:auto auto 0;border-radius:16px 16px 0 0}
-.dh{display:flex;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--red);color:#fff}.low .dh{padding-top:10px}.dh h2{flex:1;font-size:26px}.dh button{background:#fff;color:var(--dark)}
+.dh{display:flex;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--red);color:#fff}.low .dh{padding-top:10px}.dh h1,.dh h2{flex:1;font-size:26px}.dh{min-height:64px;flex:none}.dh button{background:#fff;color:var(--dark)}
 .db{overflow-y:auto;flex:1;padding:16px;overscroll-behavior:contain}
 .df{padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));border-top:1.5px solid var(--line)}.df button{width:100%;min-height:52px}
 .err{margin:0;padding:8px 16px;font-weight:600}

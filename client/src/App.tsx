@@ -3,15 +3,18 @@ import { cardTitle, SPORTS, type Card, type Me } from '../../shared/types.ts';
 import { api, money, photoUrl, pref, setPref } from './api.ts';
 import Editor from './Editor.tsx';
 import ExportDialog from './ExportDialog.tsx';
-import Scanner from './Scanner.tsx';
+import Scanner, { type Item } from './Scanner.tsx';
 
 const TINT: Record<string, string> = { Baseball: '#1c5fb0', Basketball: '#b8480c', Football: '#23713a', Hockey: '#27708a', Soccer: '#6a35a8', Golf: '#4c6b1e', Racing: '#a51d2f' };
 const FILTERS: [string, string, (c: Card) => boolean][] = [['all', 'All', () => true], ['review', 'Needs review', (c) => c.review], ...SPORTS.map((s) => [s, s, (c: Card) => c.sport === s] as [string, string, (c: Card) => boolean]), ['rookie', 'Rookies', (c) => c.rookie], ['graded', 'Graded', (c) => !!c.gradeCo]];
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null), [cards, setCards] = useState<Card[] | null>(null), [err, setErr] = useState('');
-  const [tab, setTab] = useState<'cards' | 'scan'>('cards');
-  const [edit, setEdit] = useState<Partial<Card> | null>(null), [exp, setExp] = useState(false);
+  const [tab, setTab] = useState<'cards' | 'scan' | 'search'>('cards');
+  const [items, setItems] = useState<Item[]>([]);
+  /** What Manual Search is working on. It stays while other tabs are open; `from` is the scan that led here. */
+  const [find, setFind] = useState<{ n: number; start: Partial<Card>; from?: number }>({ n: 0, start: {} });
+  const [edit, setEdit] = useState<Card | null>(null), [exp, setExp] = useState(false);
   const [q, setQ] = useState(''), [filt, setFilt] = useState('all'), [sort, setSort] = useState<string>(() => pref('sort', 'new')), [max, setMax] = useState(60);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef(0);
@@ -32,6 +35,12 @@ export default function App() {
     return l.sort((a, b) => sort === 'player' ? a.player.localeCompare(b.player) : sort === 'year' ? (parseInt(b.year) || 0) - (parseInt(a.year) || 0) || a.number.localeCompare(b.number, undefined, { numeric: true }) : sort === 'value' ? (b.value ?? 0) - (a.value ?? 0) : b.added - a.added);
   }, [cards, q, active, sort]);
 
+  const search = (start: Partial<Card> = {}, from?: number) => { setFind((f) => ({ n: f.n + 1, start, from })); setTab('search'); };
+  function found(c: Card) {
+    put(c); say(`${c.player} added.`);
+    if (find.from) { setItems((l) => l.map((i) => (i.key === find.from ? { ...i, state: 'added', card: c, merged: false } : i))); setTab('scan'); }
+    setFind((f) => ({ n: f.n + 1, start: {} }));
+  }
   async function del(c: Card) {
     setEdit(null);
     try {
@@ -44,10 +53,12 @@ export default function App() {
 
   return (
     <>
-      {tab === 'scan' ? <Scanner keySet={me.keySet} onCard={put} onGone={gone} onType={setEdit} onUsed={used} /> : (
+      {tab === 'scan' && <Scanner keySet={me.keySet} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
+      <Editor key={find.n} page shown={tab === 'search'} start={find.start} keySet={me.keySet} onClose={() => search()} onUsed={used} onSave={found} />
+      {tab === 'cards' && (
         <>
           <header><div className="wrap">
-            <h1>Collectron</h1>
+            <h1>Collection</h1>
             {value > 0 && <p className="tot"><b>{money(Math.round(value))}</b> estimated value</p>}
           </div></header>
           <main className="wrap">
@@ -68,9 +79,9 @@ export default function App() {
           </main>
         </>
       )}
-      {me.keySet && me.callsLimit > 0 && me.callsUsed >= me.callsLimit * 0.8 && <p className="low-calls">{Math.max(0, me.callsLimit - me.callsUsed)} CardSight lookups left this month</p>}
-      <nav><button aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>Collection</button><button className="go" aria-pressed={tab === 'scan'} onClick={() => setTab('scan')}>Scan</button><button onClick={() => setEdit({})}>Manual Search</button></nav>
-      {edit && <Editor key={edit.id ?? 'new'} start={edit} keySet={me.keySet} onClose={() => { setEdit(null); used(); }} onDelete={del} onSave={(c) => { put(c); setEdit(null); say('Saved.'); used(); }} />}
+      {tab !== 'search' && me.keySet && me.callsLimit > 0 && me.callsUsed >= me.callsLimit * 0.8 && <p className="low-calls">{Math.max(0, me.callsLimit - me.callsUsed)} CardSight lookups left this month</p>}
+      <nav><button aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>Collection</button><button aria-pressed={tab === 'scan'} onClick={() => setTab('scan')}>Scan</button><button aria-pressed={tab === 'search'} onClick={() => setTab('search')}>Manual Search</button></nav>
+      {edit && <Editor key={edit.id} start={edit} keySet={me.keySet} onUsed={used} onClose={() => setEdit(null)} onDelete={del} onSave={(c) => { put(c); setEdit(null); say('Saved.'); }} />}
       {exp && <ExportDialog all={cards} shown={shown} onCard={put} onClose={() => setExp(false)} />}
       {toast && <div className="toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>Undo</button>}</div>}
     </>
