@@ -53,7 +53,7 @@ export default function App() {
 
   return (
     <>
-      {tab === 'scan' && <Scanner keySet={me.keySet} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
+      {tab === 'scan' && <Scanner keySet={me.keySet} left={me.keySet && me.callsLimit > 0 ? Math.max(0, me.callsLimit - me.callsUsed) : null} low={me.callsUsed >= me.callsLimit * 0.8} items={items} setItems={setItems} onCard={put} onGone={gone} onType={search} onUsed={used} />}
       <Editor key={find.n} page shown={tab === 'search'} start={find.start} keySet={me.keySet} onClose={() => search()} onUsed={used} onSave={found} />
       {tab === 'cards' && (
         <>
@@ -79,7 +79,7 @@ export default function App() {
           </main>
         </>
       )}
-      {tab !== 'search' && me.keySet && me.callsLimit > 0 && me.callsUsed >= me.callsLimit * 0.8 && <p className="low-calls">{Math.max(0, me.callsLimit - me.callsUsed)} CardSight lookups left this month</p>}
+      {tab === 'cards' && me.keySet && me.callsLimit > 0 && me.callsUsed >= me.callsLimit * 0.8 && <p className="low-calls">{Math.max(0, me.callsLimit - me.callsUsed)} CardSight lookups left this month</p>}
       <nav><button aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>Collection</button><button aria-pressed={tab === 'scan'} onClick={() => setTab('scan')}>Scan</button><button aria-pressed={tab === 'search'} onClick={() => setTab('search')}>Manual Search</button></nav>
       {edit && <Editor key={edit.id} start={edit} keySet={me.keySet} onUsed={used} onClose={() => setEdit(null)} onDelete={del} onSave={(c) => { put(c); setEdit(null); say('Saved.'); }} />}
       {exp && <ExportDialog all={cards} shown={shown} onCard={put} onClose={() => setExp(false)} />}

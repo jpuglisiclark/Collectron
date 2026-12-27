@@ -37,6 +37,7 @@ nav button{min-height:52px;padding:0 6px}nav [aria-pressed=true]{box-shadow:inse
 .guide i{position:absolute;width:34px;height:34px;border:solid var(--sun);border-width:5px 0 0 5px;border-radius:10px 0 0 0;inset:0 auto auto 0}.guide i:nth-child(2){inset:0 0 auto auto;transform:rotate(90deg)}.guide i:nth-child(3){inset:auto 0 0 auto;transform:rotate(180deg)}.guide i:nth-child(4){inset:auto auto 0 0;transform:rotate(270deg)}
 .flash{position:absolute;inset:0;background:#fff;opacity:0;animation:f .35s;pointer-events:none}@keyframes f{from{opacity:.8}}
 .tip{position:absolute;bottom:8px;margin:0;padding:3px 12px;border-radius:20px;background:#120a18c0;font-size:14px}
+.left{position:absolute;z-index:1;top:calc(8px + env(safe-area-inset-top,0px));right:8px;margin:0;padding:2px 10px;border-radius:20px;background:#120a18c0;font-size:13px}.left.few{background:var(--sun);color:var(--dark);font-weight:600}
 .msg{padding:24px;text-align:center;max-width:40ch}.msg h2{font-size:28px}
 .deck{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:10px 16px 0;max-width:700px;width:100%;margin:auto}
 .ctl{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}.ctl.two{grid-template-columns:1fr 1fr}
