@@ -6,7 +6,7 @@ Hold a sports card up to your phone and it's identified by [CardSight AI](https:
 - **Another copy** of a plain card raises its quantity. Graded and numbered cards always get their own entry.
 - **Each person has their own collection**, tied to the email they sign in with.
 - **Front and back photos** can be kept for every card. The back photo isn't sent to CardSight.
-- **Manual Search** finds a card by name when there's nothing to scan. Card details always come from CardSight and can't be typed over.
+- **Manual Search** finds a card by name when there's nothing to scan. Card details from CardSight can't be typed over. If a search doesn't have the card, **Add it myself** lets you type it in.
 
 ## Run it with Docker
 

@@ -93,6 +93,15 @@ describe('api', () => {
     const f: any = async (u: string) => Response.json(u.includes('/check/set/') ? { is_identifiable: u.endsWith('s1') } : { results: [{ id: 's1', year: '2024', releaseName: 'Topps Now', name: 'Base Set', segmentName: 'Baseball' }, { id: 's2', year: '2016', releaseName: 'Upper Deck', setName: 'Shining Stars' }] });
     expect(await cardSight('k', undefined, f).canScan('x')).toEqual([{ name: '2024 Topps Now (Baseball)', ok: true }, { name: '2016 Upper Deck - Shining Stars', ok: false }]);
   });
+  it('prices a typed-in card from listing titles alone', async () => {
+    const seen: string[] = [], l = (price: number, title: string, x = {}) => ({ price, title, listing_type: 'auction', date: new Date().toISOString(), ...x });
+    const f: any = async (u: string) => { seen.push(new URL(u).pathname); return Response.json({ results: [l(5, '2024 Topps Now #51 Jackson Holliday RC'), l(6, '2024 TOPPS NOW Jackson Holliday 51'), l(7, 'Jackson Holliday 2024 Topps Now #51'), l(90, '2024 Topps #51 Jackson Holliday'), l(80, '2024 Topps Now #51 Jackson Holliday', { matched_card: { id: 'x' } })] }); };
+    const { ann } = setup({ cardsight: (on: any) => cardSight('k', on, f) });
+    const card = { player: 'Jackson Holliday', year: '2024', brand: 'Topps', set: 'Topps Now', number: '51' };
+    expect((await ann.get(`/api/price/-?${new URLSearchParams(card)}`)).body).toMatchObject({ value: 6 });
+    expect(seen).toEqual(['/v1/pricing/search']);
+    expect((await ann.post('/api/cards').send({ card, merge: true })).body.card).toMatchObject({ ...card, csId: '' });
+  });
   it('stops at the monthly limit and caches prices', async () => {
     const { ann, fetcher } = setup();
     expect((await ann.get('/api/price/c1')).body).toMatchObject({ value: 3, basis: 'sales' });

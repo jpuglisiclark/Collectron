@@ -61,6 +61,8 @@ export function sameCard(r: any, c: Partial<CardData>): boolean {
   if (!last || !c.year || !c.number || !c.brand || !has(last) || !has(c.year) || !has(c.number) || !has(c.brand)) return false;
   const known = plain([c.brand, c.set, c.parallel, c.team, c.player].join(' '));
   if (OTHER.some((w) => has(w) && !known.includes(plain(w)))) return false;
+  // A typed-in card is known only by its words, so the set has to be there too.
+  if (!c.csId && c.set && !has(c.set)) return false;
   if (c.parallel ? !has(c.parallel) : !!r.parallel_id) return false;
   const slab = !!r.grade || /\b(psa|bgs|bvg|sgc|cgc|graded)\b/.test(t);
   if (!c.gradeCo) return !slab;

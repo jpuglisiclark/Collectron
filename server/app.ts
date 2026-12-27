@@ -90,7 +90,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
 
   app.post('/api/cards', wrap((req, res) => {
     const user = userOf(req), c = clean(req.body?.card);
-    if (!c.player) throw new HttpError(400, 'Find the card first');
+    if (!c.player) throw new HttpError(400, 'The card needs a player name');
     ownPhoto(user, c);
     // Scanning another copy of a raw, unnumbered card adds to its quantity.
     if (req.body?.merge && c.csId && !c.serial && !c.gradeCo && !c.review) {
@@ -103,7 +103,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   }));
   app.patch('/api/cards/:id', wrap((req, res) => {
     const old = getCard(req), c = clean(req.body, old);
-    if (!c.player) throw new HttpError(400, 'Find the card first');
+    if (!c.player) throw new HttpError(400, 'The card needs a player name');
     ownPhoto(userOf(req), c);
     save(old.id, c);
     res.json(getCard(req));
@@ -141,7 +141,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   // A short cache, so opening the same card twice doesn't spend two lookups.
   const prices = new Map<string, { at: number; price: Price }>();
   app.get('/api/price/:csId', wrap(async (req, res) => {
-    const card: Partial<CardData> = { csId: req.params.csId };
+    const card: Partial<CardData> = { csId: req.params.csId === '-' ? '' : req.params.csId };
     for (const k of ['parallelId', 'parallel', 'gradeCo', 'grade', 'player', 'year', 'brand', 'set', 'number'] as const) card[k] = String(req.query[k] ?? '').slice(0, 200);
     const key = JSON.stringify(card), hit = prices.get(key);
     if (hit && Date.now() - hit.at < DAY) return res.json(hit.price);

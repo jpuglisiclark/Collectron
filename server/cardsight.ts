@@ -107,12 +107,16 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
     async price(c) {
       const only = { parallel_id: c.parallelId || 'null', grade_id: c.gradeCo ? '' : 'null' };
       // Each step is another lookup, so stop as soon as there's something to go on.
-      const all = await call(`/pricing/${id(c.csId!)}`, { ...only, listing_type: 'both', period: 'all', limit: '500' });
-      const first = estimate(recordsFor(all, c.gradeCo, c.grade).map((r) => toListing(r)));
-      if (first.value !== null) return first;
+      if (c.csId) {
+        const all = await call(`/pricing/${id(c.csId!)}`, { ...only, listing_type: 'both', period: 'all', limit: '500' });
+        const first = estimate(recordsFor(all, c.gradeCo, c.grade).map((r) => toListing(r)));
+        if (first.value !== null) return first;
+      }
       const titles = await call('/pricing/search', { q: titleQuery(c), listing_type: 'both', period: 'all', limit: '200' });
       const second = estimate((titles.results ?? []).filter((r: any) => sameCard(r, c)).map((r: any) => toListing(r)));
       if (second.value !== null) return { ...second, basis: second.basis === 'sales' ? 'rough' : second.basis, note: `${second.note}, matched by title` };
+      // A typed-in card has no id to look up what's for sale.
+      if (!c.csId) return second;
       const now = await call(`/marketplace/${id(c.csId!)}`, { ...only, listing_type: 'fixed', limit: '50' });
       return estimate(recordsFor(now, c.gradeCo, c.grade).filter((r) => r.listing_type === 'fixed').map((r) => toListing(r, true)));
     },
