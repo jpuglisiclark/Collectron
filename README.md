@@ -64,7 +64,7 @@ Without sign-in, everyone who can reach the site shares one collection and spend
 
 Each scan, search or list of versions is one lookup. Prices are fetched for up to 100 cards at a time, which takes one lookup, or two if some are parallels or graded. That happens when you open the Collection tab, after 30 seconds without a new scan, or once 50 cards are waiting. A price on its own (**Update price** in a card) is one lookup, and **Search wider**, offered when that finds nothing, is up to two. Answers are remembered for a day.
 
-Turn off **Look up prices** in the scanner to choose the moment yourself with **Get prices** in the Collection tab. The site stops at `CARDSIGHT_MONTHLY_CALLS`, counted by calendar month (UTC), which may not match your billing date. It counts a request for many cards as one lookup; check your CardSight usage page to confirm they do too.
+Turn off **Look up prices** in the scanner to choose the moment yourself with **Get prices** in the Collection tab. The site stops at `CARDSIGHT_MONTHLY_CALLS`, counted by calendar month (UTC), which may not match your billing date. The number of lookups left is that limit minus the usage CardSight reports for your account, across all your keys. The site checks that figure when it starts and then at most every ten minutes while lookups are being made, and counts for itself in between. If CardSight can't be asked, the label says "About".
 
 CardSight's terms don't allow copying its catalog into your own database. This app stores only cards you add, and never downloads set lists or CardSight's images; the pictures are your own photos.
 

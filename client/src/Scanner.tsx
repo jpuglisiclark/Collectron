@@ -23,6 +23,7 @@ interface Props {
   /** CardSight lookups left this month; null when there's no limit. */
   left: number | null;
   low: boolean;
+  known: boolean;
   /** Kept by the app, so the list survives a visit to another tab. */
   items: Item[];
   setItems: Dispatch<SetStateAction<Item[]>>;
@@ -32,7 +33,7 @@ interface Props {
   onUsed: () => void;
 }
 
-export default function Scanner({ keySet, left, low, items, setItems, onCard, onGone, onType, onUsed }: Props) {
+export default function Scanner({ keySet, left, low, known, items, setItems, onCard, onGone, onType, onUsed }: Props) {
   const video = useRef<HTMLVideoElement>(null), frame = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null);
   const cam = useCamera(video, keySet);
   const [auto, setAuto] = useState<boolean>(() => pref('auto', true));
@@ -138,7 +139,7 @@ export default function Scanner({ keySet, left, low, items, setItems, onCard, on
     <div className="scan">
       <div className={`view ${cam}`}>
         <video ref={video} playsInline muted />
-        {left !== null && <p className={`left${low ? ' few' : ''}`}>{left.toLocaleString()} {left === 1 ? 'lookup' : 'lookups'} left</p>}
+        {left !== null && <p className={`left${low ? ' few' : ''}`}>{known ? '' : 'About '}{left.toLocaleString()} {left === 1 ? 'lookup' : 'lookups'} left</p>}
         {cam === 'on' && <><div className="guide" ref={frame}><i /><i /><i /><i /></div>{flash > 0 && <div className="flash" key={flash} />}<p className="tip">{backFor ? `Turn ${backFor.card!.player} over, then tap the button.` : auto ? 'Hold a card in the frame. It scans by itself.' : 'Line up a card, then tap the button.'}</p></>}
         {cam === 'starting' && <p className="msg">Starting the camera…</p>}
         {cam === 'off' && <div className="msg"><h2>{keySet ? 'Camera not available' : 'Scanning is not set up yet'}</h2><p>{keySet ? (window.isSecureContext ? 'Allow camera access for this site in your browser settings, or use photos instead.' : 'The live camera needs a secure https address. Photos still work here.') : 'Add your CardSight API key on the server, then restart it.'}</p></div>}

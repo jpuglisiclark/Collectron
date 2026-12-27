@@ -19,6 +19,8 @@ export interface CardSight {
   /** Prices up to 100 cards with one or two lookups in all. Null where CardSight had no answer. */
   prices(cards: Partial<CardData>[]): Promise<(Price | null)[]>;
   sets(year: string, manufacturer: string): Promise<any[]>;
+  /** Calls CardSight has counted this month, across every key on the account. */
+  usage(): Promise<number>;
 }
 
 const str = (v: unknown) => (v == null ? '' : String(v));
@@ -57,8 +59,8 @@ const sameVersion = (r: any, c: Partial<CardData>) =>
   c.parallelId ? r.parallel_id === c.parallelId : c.parallel ? str(r.parallel_name).toLowerCase() === c.parallel.toLowerCase() : !r.parallel_id;
 
 export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher: typeof fetch = fetch): CardSight {
-  async function call(path: string, query: Record<string, string> = {}, init: RequestInit = {}) {
-    onCall();
+  async function call(path: string, query: Record<string, string> = {}, init: RequestInit = {}, counted = true) {
+    if (counted) onCall();
     const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== ''));
     let res: Response;
     try {
@@ -120,6 +122,12 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
     async parallels(cardId) {
       const r = await call(`/catalog/cards/${id(cardId)}`);
       return (r.parallels ?? []).filter((p: any) => !p.isPartial || (p.cards ?? []).includes(cardId)).map(toParallel);
+    },
+    async usage() {
+      // The answer also holds the API key, so take the number and nothing else.
+      const n = Number((await call('/subscription/', {}, {}, false)).calls ?? NaN);
+      if (!Number.isFinite(n) || n < 0) throw new CardSightError(502, 'CardSight did not say how much of the plan is used.');
+      return n;
     },
     async sets(year, manufacturer) {
       return (await call('/catalog/sets', { year, manufacturer, take: '100' })).sets ?? [];

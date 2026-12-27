@@ -31,7 +31,9 @@ export interface Match {
 export interface ScanResult { photo: string; matches: Match[]; found: number; messages: string[] }
 /** `basis` runs from solid (recent sales) to shaky (asking prices only). */
 export interface Price { value: number | null; basis: 'sales' | 'rough' | 'asking' | 'none'; note: string; low: number | null; high: number | null }
-export interface Me { email: string | null; keySet: boolean; callsUsed: number; callsLimit: number }
+export interface Me { email: string | null; keySet: boolean; callsUsed: number; callsLimit: number;
+  /** Whether callsUsed is based on CardSight's own figure, not just what this site has counted. */
+  usageKnown: boolean }
 
 export const cardTitle = (c: Partial<CardData>) =>
   [c.year, c.brand && !c.set?.toLowerCase().startsWith(c.brand.toLowerCase()) ? c.brand : '', c.set, c.number && `#${c.number.replace(/^#/, '')}`].filter(Boolean).join(' ');

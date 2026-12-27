@@ -82,7 +82,35 @@ describe('api', () => {
     await scan(ann); await scan(ann);
     expect((await scan(ann)).status).toBe(429);
     expect((await ann.get('/api/me')).body).toMatchObject({ callsUsed: 3, callsLimit: 3 });
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls.filter(([u]) => !String(u).includes('subscription'))).toHaveLength(3);
+  });
+  it('uses the usage CardSight reports, without checking every time', async () => {
+    let calls = 1, checks = 0, down = false;
+    const f: any = async (u: string) => {
+      if (!u.includes('/subscription/')) { calls++; return Response.json({ results: [] }); }
+      checks++;
+      return down ? Response.json({}, { status: 500 }) : Response.json({ calls, api_keys: [{ key: 'secret-key', calls: 1 }] });
+    };
+    const opts = { cardsight: (on: any) => cardSight('secret-key', on, f), monthlyCalls: 700 };
+    calls = 500;
+    const { ann } = setup(opts), me = async () => (await ann.get('/api/me')).body;
+    const first = await me();
+    expect(first).toMatchObject({ callsUsed: 500, callsLimit: 700, usageKnown: true });
+    expect(JSON.stringify(first)).not.toContain('secret-key');
+    await ann.get('/api/search?q=mays&segment=');
+    expect(await me()).toMatchObject({ callsUsed: 501 });
+    expect(checks).toBe(1);
+    // Another key on the account has been busy; the next check picks that up.
+    calls = 700;
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 660_000);
+    try {
+      await me(); await new Promise((r) => setTimeout(r, 20));
+      expect(await me()).toMatchObject({ callsUsed: 700 });
+      expect(checks).toBe(2);
+    } finally { later.mockRestore(); }
+    expect((await ann.get('/api/search?q=aaron&segment=')).status).toBe(429);
+    down = true;
+    expect((await setup(opts).ann.get('/api/me')).body).toMatchObject({ callsUsed: 0, usageKnown: false });
   });
   it('prices many cards with one or two lookups', async () => {
     const sent: any[] = [];

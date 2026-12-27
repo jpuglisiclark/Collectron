@@ -48,6 +48,22 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
     if (monthlyCalls && callsUsed() >= monthlyCalls) throw new CardSightError(429, `This month’s ${monthlyCalls} CardSight lookups are used up.`);
     db.prepare('INSERT INTO calls (month, n) VALUES (?, 1) ON CONFLICT(month) DO UPDATE SET n = n + 1').run(month());
   });
+  // CardSight's own figure replaces ours now and then; between checks we count from there. Checking
+  // may itself cost a call (their docs don't say), so it waits until there's something new to learn.
+  const usage = { triedAt: 0, ok: false, countThen: 0, running: null as Promise<void> | null };
+  function checkUsage(): Promise<void> {
+    if (!cs) return Promise.resolve();
+    if (usage.running) return usage.running;
+    const since = Date.now() - usage.triedAt, before = callsUsed(), m = month();
+    if (usage.triedAt && since < 6 * 3_600_000 && !(since >= 600_000 && before !== usage.countThen)) return Promise.resolve();
+    usage.triedAt = Date.now();
+    return usage.running = cs.usage().then((n) => {
+      // Add calls made while waiting for the answer. A new month starts its own count.
+      const now = m === month() ? n + callsUsed() - before : callsUsed();
+      db.prepare('INSERT INTO calls (month, n) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET n = excluded.n').run(month(), now);
+      usage.ok = true;
+    }).catch((e) => { usage.ok = false; console.error(`Could not read CardSight usage: ${e.message}`); }).finally(() => { usage.countThen = callsUsed(); usage.running = null; });
+  }
   const needCs = (): CardSight => {
     if (!cs) throw new HttpError(503, 'Scanning is not set up yet. Add CARDSIGHT_API_KEY on the server.');
     return cs;
@@ -85,7 +101,12 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   sweep();
   setInterval(sweep, DAY / 4).unref();
 
-  app.get('/api/me', wrap((req, res) => res.json({ email: auth ? userOf(req) : null, keySet: !!cs, callsUsed: callsUsed(), callsLimit: monthlyCalls } satisfies Me)));
+  app.get('/api/me', wrap(async (req, res) => {
+    const first = !usage.triedAt || (usage.running && !usage.ok), check = checkUsage();
+    // Only the first answer is worth a short wait; later ones show up on the next refresh.
+    if (first) await Promise.race([check, new Promise((r) => setTimeout(r, 3000).unref())]);
+    res.json({ email: auth ? userOf(req) : null, keySet: !!cs, callsUsed: callsUsed(), callsLimit: monthlyCalls, usageKnown: usage.ok } satisfies Me);
+  }));
   app.get('/api/cards', wrap((req, res) => res.json(listCards(userOf(req)))));
 
   app.post('/api/cards', wrap((req, res) => {
