@@ -5,6 +5,7 @@
  * nothing here pages through card lists. Only the cards a person owns are saved.
  */
 import type { CardData, Match, Parallel, Price } from '../shared/types.ts';
+import { estimate, sameCard, titleQuery, toListing } from './pricing.ts';
 
 export class CardSightError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -13,7 +14,7 @@ export interface CardSight {
   identify(jpeg: Buffer, segment: string): Promise<{ matches: Match[]; found: number; messages: string[] }>;
   search(q: string, segment: string): Promise<Partial<CardData>[]>;
   parallels(cardId: string): Promise<Parallel[]>;
-  price(cardId: string, parallelId: string, gradeCo: string, grade: string): Promise<Price>;
+  price(card: Partial<CardData>): Promise<Price>;
   sets(year: string, manufacturer: string): Promise<any[]>;
 }
 
@@ -42,15 +43,11 @@ export function toMatch(d: any, segment: string): Match {
   return { confidence, card, options: (c.suggestions ?? []).filter((s: any) => s.id).map((s: any) => ({ ...toCard(s, segment), ...grading })), parallels: (c.parallelSuggestions ?? []).map(toParallel) };
 }
 
-export function toPrice(r: any, gradeCo: string, grade: string): Price {
-  const norm = (s: string) => s.toLowerCase().trim();
-  const group = gradeCo
-    ? (r.graded ?? []).find((g: any) => norm(str(g.company_name)) === norm(gradeCo))?.grades?.find((x: any) => norm(str(x.grade_value)) === norm(grade.split(' ')[0]))
-    : r.raw;
-  const sales = ((group?.records ?? []) as any[]).filter((x) => Number(x.price) > 0).map((x) => ({ price: Number(x.price), date: x.date ? str(x.date) : null, title: str(x.title) }));
-  const p = sales.map((s) => s.price).sort((a, b) => a - b), n = p.length;
-  const median = n ? Math.round((n % 2 ? p[(n - 1) / 2] : (p[n / 2 - 1] + p[n / 2]) / 2) * 100) / 100 : null;
-  return { count: n, median, low: p[0] ?? null, high: p[n - 1] ?? null, sales: sales.sort((a, b) => str(b.date).localeCompare(str(a.date))).slice(0, 5) };
+/** The part of a pricing or marketplace answer that's about this grade (or ungraded copies). */
+export function recordsFor(r: any, gradeCo = '', grade = ''): any[] {
+  const norm = (v: unknown) => str(v).toLowerCase().trim();
+  const group = gradeCo ? (r.graded ?? []).find((g: any) => norm(g.company_name) === norm(gradeCo))?.grades?.find((x: any) => norm(x.grade_value) === norm(grade.split(' ')[0])) : r.raw;
+  return group?.records ?? [];
 }
 
 export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher: typeof fetch = fetch): CardSight {
@@ -87,10 +84,17 @@ export function cardSight(apiKey: string, onCall: () => void = () => {}, fetcher
       const r = await call(`/catalog/cards/${id(cardId)}`);
       return (r.parallels ?? []).filter((p: any) => !p.isPartial || (p.cards ?? []).includes(cardId)).map(toParallel);
     },
-    async price(cardId, parallelId, gradeCo, grade) {
-      // Auctions only: Buy It Now records are asking prices, not sales.
-      const r = await call(`/pricing/${id(cardId)}`, { parallel_id: parallelId || 'null', grade_id: gradeCo ? '' : 'null', listing_type: 'auction', period: '1y', limit: '100' });
-      return toPrice(r, gradeCo, grade);
+    async price(c) {
+      const only = { parallel_id: c.parallelId || 'null', grade_id: c.gradeCo ? '' : 'null' };
+      // Each step is another lookup, so stop as soon as there's something to go on.
+      const all = await call(`/pricing/${id(c.csId!)}`, { ...only, listing_type: 'both', period: 'all', limit: '500' });
+      const first = estimate(recordsFor(all, c.gradeCo, c.grade).map((r) => toListing(r)));
+      if (first.value !== null) return first;
+      const titles = await call('/pricing/search', { q: titleQuery(c), listing_type: 'both', period: 'all', limit: '200' });
+      const second = estimate((titles.results ?? []).filter((r: any) => sameCard(r, c)).map((r: any) => toListing(r)));
+      if (second.value !== null) return { ...second, basis: second.basis === 'sales' ? 'rough' : second.basis, note: `${second.note}, matched by title` };
+      const now = await call(`/marketplace/${id(c.csId!)}`, { ...only, listing_type: 'fixed', limit: '50' });
+      return estimate(recordsFor(now, c.gradeCo, c.grade).filter((r) => r.listing_type === 'fixed').map((r) => toListing(r, true)));
     },
     async sets(year, manufacturer) {
       return (await call('/catalog/sets', { year, manufacturer, take: '100' })).sets ?? [];

@@ -3,7 +3,7 @@ export const CONDITIONS = ['Gem mint', 'Mint', 'Near mint', 'Excellent', 'Very g
 /** Sports the scanner can be narrowed to; '' looks across everything. */
 export const SEGMENTS: [string, string][] = [['baseball', 'Baseball'], ['basketball', 'Basketball'], ['football', 'Football'], ['hockey', 'Hockey'], ['soccer', 'Soccer'], ['', 'Any sport']];
 
-export const TEXT_FIELDS = ['player', 'sport', 'team', 'year', 'brand', 'set', 'number', 'parallel', 'serial', 'gradeCo', 'grade', 'cert', 'condition', 'location', 'notes', 'csId', 'parallelId', 'photo'] as const;
+export const TEXT_FIELDS = ['player', 'sport', 'team', 'year', 'brand', 'set', 'number', 'parallel', 'serial', 'gradeCo', 'grade', 'cert', 'condition', 'location', 'notes', 'csId', 'parallelId', 'photo', 'valueNote'] as const;
 export const FLAG_FIELDS = ['rookie', 'auto', 'relic', 'review'] as const;
 type Text = Record<(typeof TEXT_FIELDS)[number], string>;
 type Flags = Record<(typeof FLAG_FIELDS)[number], boolean>;
@@ -13,7 +13,7 @@ export interface CardData extends Text, Flags {
   qty: number;
   paid: number | null;
   value: number | null;
-  /** When `value` was filled in from recent sales; null when typed by hand. */
+  /** When `value` was looked up; null when typed by hand. `valueNote` says what it's based on. */
   valueAt: number | null;
 }
 export interface Card extends CardData { id: string; added: number }
@@ -29,7 +29,8 @@ export interface Match {
   parallels: Parallel[];
 }
 export interface ScanResult { photo: string; matches: Match[]; found: number; messages: string[] }
-export interface Price { count: number; median: number | null; low: number | null; high: number | null; sales: { price: number; date: string | null; title: string }[] }
+/** `basis` runs from solid (recent sales) to shaky (asking prices only). */
+export interface Price { value: number | null; basis: 'sales' | 'rough' | 'asking' | 'none'; note: string; low: number | null; high: number | null }
 export interface Me { email: string | null; keySet: boolean; callsUsed: number; callsLimit: number }
 
 export const cardTitle = (c: Partial<CardData>) =>

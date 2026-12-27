@@ -26,5 +26,5 @@ const app = createApp({
 });
 console.log(team ? `Sign-in: Cloudflare Access (${team})` : 'Sign-in: OFF. Anyone who can reach this site shares one collection and your CardSight plan.');
 console.log(key ? `Scanning: on (stops at ${monthlyCalls || 'unlimited'} lookups a month)` : 'Scanning: off until CARDSIGHT_API_KEY is set');
-const server = app.listen(port, () => console.log(`Card scanner listening on port ${port}`));
+const server = app.listen(port, () => console.log(`Collectron listening on port ${port}`));
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { server.close(() => { db.close(); process.exit(0); }); server.closeIdleConnections(); setTimeout(() => process.exit(0), 5000).unref(); });

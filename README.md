@@ -1,11 +1,11 @@
 # Collectron
 
-Hold a sports card up to your phone and it's identified by [CardSight AI](https://cardsight.ai), priced from recent auction sales, and added to your collection. Export to Excel, CSV or JSON.
+Hold a sports card up to your phone and it's identified by [CardSight AI](https://cardsight.ai), given an estimated value, and added to your collection. Export to Excel, CSV or JSON.
 
 - **Sure matches are added by themselves**, with Undo. If the card or its parallel is uncertain, the app asks.
 - **Another copy** of a plain card raises its quantity. Graded and numbered cards always get their own entry.
 - **Each person has their own collection**, tied to the email they sign in with.
-- **Cards can be typed in**, so it still works without CardSight.
+- **Manual Search** finds a card by name when there's nothing to scan. Card details always come from CardSight and can't be typed over.
 
 ## Run it with Docker
 
@@ -36,6 +36,17 @@ It restarts with Docker. Your collection is in the `cards-data` volume and survi
 | See which Topps sets can be scanned | `docker compose exec cards node --import tsx server/coverage.ts 1973 2014` |
 | Back up to the current folder | `docker compose stop`, `docker compose cp cards:/data ./backup`, `docker compose start` |
 
+## Estimated values
+
+The first of these that has anything to go on is used, and the app says which:
+
+1. The middle price of at least three auction sales in the last year.
+2. Fewer or older auction sales, held down to the cheaper asking prices if those are lower.
+3. The cheaper end of recent asking prices.
+4. The same again from listings whose title names the card, then from what's for sale now.
+
+Lots, reprints and sealed products are ignored. Values for ungraded cards don't account for your copy's condition.
+
 ## Use it on your phone
 
 The live camera only works over **https**, so the phone needs a real address. If Cloudflare Tunnel already runs on this computer for another site, reuse it:
@@ -50,7 +61,7 @@ Without sign-in, everyone who can reach the site shares one collection and spend
 
 ## CardSight lookups
 
-Each scan is one lookup, each price another, and searching or listing versions one each. Prices are remembered for a day. Turn off **Look up prices** in the scanner to make the plan last longer. The site stops at `CARDSIGHT_MONTHLY_CALLS` so a paid plan can't run into overage; it counts by calendar month (UTC), which may not match your billing date.
+Each scan, search or list of versions is one lookup. A price is usually one more, and up to three for cards that rarely sell. Prices are remembered for a day. Turn off **Look up prices** in the scanner to make the plan last longer. The site stops at `CARDSIGHT_MONTHLY_CALLS` so a paid plan can't run into overage; it counts by calendar month (UTC), which may not match your billing date.
 
 CardSight's terms don't allow copying its catalog into your own database. This app stores only cards you add, and never downloads set lists or CardSight's images; the pictures are your own photos.
 

@@ -45,7 +45,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   app.disable('x-powered-by');
   const callsUsed = () => ((db.prepare('SELECT n FROM calls WHERE month = ?').get(month()) as any)?.n as number) ?? 0;
   const cs = cardsight?.(() => {
-    if (monthlyCalls && callsUsed() >= monthlyCalls) throw new CardSightError(429, `This month’s ${monthlyCalls} CardSight lookups are used up. You can still type cards in.`);
+    if (monthlyCalls && callsUsed() >= monthlyCalls) throw new CardSightError(429, `This month’s ${monthlyCalls} CardSight lookups are used up.`);
     db.prepare('INSERT INTO calls (month, n) VALUES (?, 1) ON CONFLICT(month) DO UPDATE SET n = n + 1').run(month());
   });
   const needCs = (): CardSight => {
@@ -90,7 +90,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
 
   app.post('/api/cards', wrap((req, res) => {
     const user = userOf(req), c = clean(req.body?.card);
-    if (!c.player) throw new HttpError(400, 'Add a player name first');
+    if (!c.player) throw new HttpError(400, 'Find the card first');
     ownPhoto(user, c);
     // Scanning another copy of a raw, unnumbered card adds to its quantity.
     if (req.body?.merge && c.csId && !c.serial && !c.gradeCo && !c.review) {
@@ -103,7 +103,7 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   }));
   app.patch('/api/cards/:id', wrap((req, res) => {
     const old = getCard(req), c = clean(req.body, old);
-    if (!c.player) throw new HttpError(400, 'Add a player name first');
+    if (!c.player) throw new HttpError(400, 'Find the card first');
     ownPhoto(userOf(req), c);
     save(old.id, c);
     res.json(getCard(req));
@@ -141,10 +141,11 @@ export function createApp({ db, cardsight, auth, monthlyCalls = 0, staticDir }: 
   // A short cache, so opening the same card twice doesn't spend two lookups.
   const prices = new Map<string, { at: number; price: Price }>();
   app.get('/api/price/:csId', wrap(async (req, res) => {
-    const [p, co, g] = ['parallel', 'gradeCo', 'grade'].map((k) => String(req.query[k] ?? '').slice(0, 60));
-    const key = [req.params.csId, p, co, g].join('|'), hit = prices.get(key);
+    const card: Partial<CardData> = { csId: req.params.csId };
+    for (const k of ['parallelId', 'parallel', 'gradeCo', 'grade', 'player', 'year', 'brand', 'set', 'number'] as const) card[k] = String(req.query[k] ?? '').slice(0, 200);
+    const key = JSON.stringify(card), hit = prices.get(key);
     if (hit && Date.now() - hit.at < DAY) return res.json(hit.price);
-    const price = await needCs().price(req.params.csId, p, co, g);
+    const price = await needCs().price(card);
     if (prices.size > 5000) prices.clear();
     prices.set(key, { at: Date.now(), price });
     res.json(price);

@@ -12,7 +12,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null), [cards, setCards] = useState<Card[] | null>(null), [err, setErr] = useState('');
   const [tab, setTab] = useState<'cards' | 'scan'>('cards');
   const [edit, setEdit] = useState<Partial<Card> | null>(null), [exp, setExp] = useState(false);
-  const [q, setQ] = useState(''), [filt, setFilt] = useState('all'), [sort, setSort] = useState<string>(() => pref('sort', 'new')), [rows, setRows] = useState<boolean>(() => pref('rows', false)), [max, setMax] = useState(60);
+  const [q, setQ] = useState(''), [filt, setFilt] = useState('all'), [sort, setSort] = useState<string>(() => pref('sort', 'new')), [max, setMax] = useState(60);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef(0);
 
@@ -39,24 +39,24 @@ export default function App() {
       say('Card deleted.', () => { api.add(c).then((r) => put(r.card)).catch((e) => say(e.message)); });
     } catch (e) { say((e as Error).message); }
   }
-  if (!cards || !me) return <div className="load"><h1>Card scanner</h1><p>{err || 'Opening your collection…'}</p>{err && <button className="go" onClick={() => location.reload()}>Try again</button>}</div>;
-  const count = cards.reduce((a, c) => a + c.qty, 0), value = cards.reduce((a, c) => a + (c.value ?? 0) * c.qty, 0);
+  if (!cards || !me) return <div className="load"><h1>Collectron</h1><p>{err || 'Opening your collection…'}</p>{err && <button className="go" onClick={() => location.reload()}>Try again</button>}</div>;
+  const value = cards.reduce((a, c) => a + (c.value ?? 0) * c.qty, 0);
 
   return (
     <>
       {tab === 'scan' ? <Scanner keySet={me.keySet} onCard={put} onGone={gone} onType={setEdit} onUsed={used} /> : (
         <>
           <header><div className="wrap">
-            <div className="top"><h1>Card scanner</h1><button onClick={() => setExp(true)}>Export</button></div>
-            {count > 0 && <div className="tot"><div><b>{count.toLocaleString()}</b><span>cards</span></div><div><b>{cards.length.toLocaleString()}</b><span>different</span></div>{value > 0 && <div><b>{money(Math.round(value))}</b><span>estimated</span></div>}</div>}
+            <h1>Collectron</h1>
+            {value > 0 && <p className="tot"><b>{money(Math.round(value))}</b> estimated value</p>}
           </div></header>
           <main className="wrap">
             {cards.length > 0 ? <>
-              <div className="tools"><input id="q" type="search" placeholder="Search your cards" aria-label="Search your cards" value={q} onChange={(e) => { setQ(e.target.value); setMax(60); }} />
+              <div className="tools"><input id="q" type="search" placeholder="Search" aria-label="Search your cards" value={q} onChange={(e) => { setQ(e.target.value); setMax(60); }} />
                 <select aria-label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value); setPref('sort', e.target.value); }}><option value="new">Newest</option><option value="player">Player</option><option value="year">Year</option><option value="value">Value</option></select>
-                <button onClick={() => { setRows(!rows); setPref('rows', !rows); }}>{rows ? 'Grid' : 'List'}</button></div>
+                <button onClick={() => setExp(true)}>Export</button></div>
               <div className="chips">{chips.map((x) => <button key={x.k} aria-pressed={x.k === active} onClick={() => { setFilt(x.k); setMax(60); }}>{x.l} {x.n}</button>)}</div>
-              <div id="list" className={rows ? 'rows' : ''}>{shown.slice(0, max).map((c) => {
+              <div id="list">{shown.slice(0, max).map((c) => {
                 const bits = [c.parallel, c.serial, c.gradeCo && `${c.gradeCo} ${c.grade}`, c.rookie && 'Rookie', c.auto && 'Auto', c.relic && 'Relic', c.value !== null && money(c.value)].filter(Boolean).join(' · ');
                 return <button key={c.id} className="card" style={{ background: TINT[c.sport] ?? '#5a4a66' }} onClick={() => setEdit(c)}>
                   <div className="pic"><i>{c.player.split(/\s+/).map((x) => x[0]).join('').slice(0, 2)}</i>{c.photo && <img loading="lazy" src={photoUrl(c.photo)} alt="" />}{c.review && <span className="tag">Review</span>}{c.qty > 1 && <span className="tag qty">×{c.qty}</span>}</div>
@@ -64,12 +64,12 @@ export default function App() {
               })}</div>
               {!shown.length && <p>No cards match. Try a different search or filter.</p>}
               {shown.length > max && <button className="more" onClick={() => setMax(max + 60)}>Show more</button>}
-            </> : <section className="empty"><img src="/icon.png" alt="" width="150" height="150" /><h2>Scan your first card</h2><p>Hold a card in front of the camera and it’s added for you. {me.callsLimit > 0 && me.keySet && `You have ${Math.max(0, me.callsLimit - me.callsUsed)} lookups left this month.`}</p></section>}
+            </> : <section className="empty"><img src="/icon.png" alt="" width="150" height="150" /><h2>Scan your first card</h2><p>Hold a card in front of the camera and it’s added for you. {me.callsLimit > 0 && me.keySet && `You have ${Math.max(0, me.callsLimit - me.callsUsed)} lookups left this month.`}</p><button onClick={() => setExp(true)}>Import a collection</button></section>}
           </main>
         </>
       )}
       {me.keySet && me.callsLimit > 0 && me.callsUsed >= me.callsLimit * 0.8 && <p className="low-calls">{Math.max(0, me.callsLimit - me.callsUsed)} CardSight lookups left this month</p>}
-      <nav><button aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>Collection</button><button className="go" aria-pressed={tab === 'scan'} onClick={() => setTab('scan')}>Scan</button><button onClick={() => setEdit({ sport: 'Baseball' })}>Type in</button></nav>
+      <nav><button aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>Collection</button><button className="go" aria-pressed={tab === 'scan'} onClick={() => setTab('scan')}>Scan</button><button onClick={() => setEdit({})}>Manual Search</button></nav>
       {edit && <Editor key={edit.id ?? 'new'} start={edit} keySet={me.keySet} onClose={() => { setEdit(null); used(); }} onDelete={del} onSave={(c) => { put(c); setEdit(null); say('Saved.'); used(); }} />}
       {exp && <ExportDialog all={cards} shown={shown} onCard={put} onClose={() => setExp(false)} />}
       {toast && <div className="toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>Undo</button>}</div>}

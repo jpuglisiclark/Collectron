@@ -23,8 +23,10 @@ export const api = {
   photo: (b: Blob) => call<{ photo: string }>('/photos', jpeg(b)),
   search: (text: string, segment: string) => call<Partial<CardData>[]>(`/search?${q({ q: text, segment })}`),
   parallels: (csId: string) => call<Parallel[]>(`/parallels/${encodeURIComponent(csId)}`),
-  price: (c: Partial<CardData>) => call<Price>(`/price/${encodeURIComponent(c.csId!)}?${q({ parallel: c.parallelId ?? '', gradeCo: c.gradeCo ?? '', grade: c.grade ?? '' })}`),
+  price: (c: Partial<CardData>) => call<Price>(`/price/${encodeURIComponent(c.csId!)}?${q(Object.fromEntries((['parallelId', 'parallel', 'gradeCo', 'grade', 'player', 'year', 'brand', 'set', 'number'] as const).map((k) => [k, c[k] ?? ''])))}`),
 };
+/** The card fields a looked-up price fills in. */
+export const priced = (p: Price) => ({ value: p.value, valueAt: Date.now(), valueNote: p.note });
 export const photoUrl = (id?: string) => (id ? `/api/photos/${id}` : '');
 export const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: n % 1 ? 2 : 0 })}`;
 

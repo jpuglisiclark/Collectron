@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../server/app.ts';
-import { cardSight, toMatch, toPrice } from '../server/cardsight.ts';
+import { cardSight, recordsFor, toMatch } from '../server/cardsight.ts';
+import { estimate, sameCard, type Listing } from '../server/pricing.ts';
 import { openDb } from '../server/db.ts';
 import { toCsv } from '../shared/export.ts';
 import { blankCard } from '../shared/types.ts';
@@ -11,7 +12,7 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 const judge = { confidence: 'High', card: { id: 'c1', setId: 's1', year: '2014', manufacturer: 'Topps', releaseName: 'Topps', setName: 'Base Set', name: 'Mike Trout', number: '1', attributes: ['Rookie'], parallelSuggestions: [{ id: 'p1', name: 'Gold', numberedTo: 2014, confidence: 'High' }] }, grading: { company: { name: 'PSA' }, grade: { value: '10' }, certNumber: '123' } };
 const replies: Record<string, any> = {
   '/v1/identify/card/baseball': { success: true, detections: [judge], detectedCount: 1 },
-  '/v1/pricing/c1': { raw: { records: [{ price: 5 }, { price: 1 }, { price: 3 }] }, graded: [{ company_name: 'PSA', grades: [{ grade_value: '10', records: [{ price: 100 }, { price: 200 }] }] }] },
+  '/v1/pricing/c1': { raw: { records: [5, 1, 3].map((price) => ({ price, listing_type: 'auction' })) }, graded: [{ company_name: 'PSA', grades: [{ grade_value: '10', records: [{ price: 100 }, { price: 200 }] }] }] },
 };
 function setup(opts: any = {}) {
   const fetcher = vi.fn(async (url: any, _init?: any) => { const u = new URL(url); return replies[u.pathname] ? Response.json(replies[u.pathname]) : Response.json({ error: 'x' }, { status: opts.status ?? 404 }); });
@@ -62,7 +63,7 @@ describe('api', () => {
   });
   it('stops at the monthly limit and caches prices', async () => {
     const { ann, fetcher } = setup();
-    expect((await ann.get('/api/price/c1')).body).toMatchObject({ median: 3, count: 3 });
+    expect((await ann.get('/api/price/c1')).body).toMatchObject({ value: 3, basis: 'sales' });
     await ann.get('/api/price/c1');
     expect(fetcher).toHaveBeenCalledTimes(1);
     await scan(ann); await scan(ann);
@@ -86,8 +87,38 @@ describe('helpers', () => {
     expect(toMatch({ confidence: 'High', card: { setId: 's', year: '1973', releaseName: 'Topps' } }, '')).toMatchObject({ confidence: 'None', card: { year: '1973' } });
   });
   it('prices graded cards from their own grade', () => {
-    expect(toPrice(replies['/v1/pricing/c1'], 'PSA', '10 OC').median).toBe(150);
-    expect(toPrice(replies['/v1/pricing/c1'], 'PSA', '4').median).toBe(null);
+    const r = replies['/v1/pricing/c1'];
+    expect(recordsFor(r, 'PSA', '10 OC').map((x) => x.price)).toEqual([100, 200]);
+    expect(recordsFor(r, 'PSA', '4')).toEqual([]);
+    expect(recordsFor(r)).toHaveLength(3);
+  });
+  it('estimates from the best evidence there is', () => {
+    const now = Date.parse('2026-12-27'), l = (price: number, sold: boolean, date = '2026-11-01', title = '1973 Topps'): Listing => ({ price, sold, date, title });
+    const est = (...x: Listing[]) => estimate(x, now);
+    expect(est(l(1, true), l(2, true), l(9, true), l(500, false))).toMatchObject({ value: 2, basis: 'sales' });
+    expect(est(l(4, true, '2023-01-01'), l(5, true, '2023-01-01'), l(6, true, '2023-01-01'))).toMatchObject({ value: 5, basis: 'rough' });
+    // One high sale can't outweigh copies on offer for less.
+    expect(est(l(20, true), l(2, false), l(2, false), l(3, false))).toMatchObject({ value: 2, basis: 'rough' });
+    expect(est(l(1, false), l(2, false), l(3, false), l(4, false), l(90, false))).toMatchObject({ value: 2, basis: 'asking' });
+    expect(est(l(40, true, undefined, '1973 Topps lot of 50'), l(3, false, undefined, 'REPRINT 1973'))).toMatchObject({ value: null, basis: 'none' });
+    expect(est(l(5, false, '2020-01-01'))).toMatchObject({ value: null });
+  });
+  it('only trusts titles that are clearly the card', () => {
+    const c = { csId: 'c', player: 'José Cardenal', year: '1973', brand: 'Topps', number: '393' };
+    const ok = (title: string, x = {}) => sameCard({ title, ...x }, c);
+    expect(ok('1973 Topps #393 Jose Cardenal Cubs')).toBe(true);
+    expect(ok('1973 Topps #39 Jose Cardenal')).toBe(false);
+    expect(ok('1974 Topps #393 Jose Cardenal')).toBe(false);
+    expect(ok('1973 Topps Chrome #393 Jose Cardenal')).toBe(false);
+    expect(ok('1973 Topps #393 Jose Cardenal PSA 8')).toBe(false);
+    expect(ok('1973 Topps #393 Jose Cardenal', { matched_card: { id: 'other' } })).toBe(false);
+    expect(sameCard({ title: '1973 Topps #393 Jose Cardenal PSA 8' }, { ...c, gradeCo: 'PSA', grade: '8' })).toBe(true);
+  });
+  it('tries wider price sources only when it has to', async () => {
+    const seen: string[] = [];
+    const f: any = async (u: string) => { const p = new URL(u).pathname; seen.push(p); return Response.json(p.includes('marketplace') ? { raw: { records: [{ price: 2, listing_type: 'fixed', title: 'x' }, { price: null, listing_type: 'search', title: 'x' }] } } : {}); };
+    expect(await cardSight('k', undefined, f).price({ csId: 'c' })).toMatchObject({ value: 2, basis: 'asking' });
+    expect(seen).toEqual(['/v1/pricing/c', '/v1/pricing/search', '/v1/marketplace/c']);
   });
   it('makes a safe CSV', () => {
     expect(toCsv([{ ...blankCard(), id: '1', added: 0, player: '=HYPERLINK("x")', notes: 'a,b' }])).toContain(`"'=HYPERLINK(""x"")"`);

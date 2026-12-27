@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cardTitle, SEGMENTS, type Card, type CardData, type Match, type Parallel } from '../../shared/types.ts';
-import { api, money, photoUrl, pref, setPref, shrink, toJpeg } from './api.ts';
+import { api, money, photoUrl, pref, priced, setPref, shrink, toJpeg } from './api.ts';
 import { grey, Steady } from './steady.ts';
 
 /** One line in the strip of what's been scanned this session. */
@@ -122,8 +122,8 @@ export default function Scanner({ keySet, onCard, onGone, onType, onUsed }: Prop
     if (!live.current.prices || !c.csId || c.valueAt) return;
     try {
       const p = await api.price(c);
-      if (p.median === null) return;
-      const card = await api.edit(c.id, { value: p.median, valueAt: Date.now() });
+      if (p.value === null) return;
+      const card = await api.edit(c.id, priced(p));
       onCard(card); patch(key, { card });
     } catch { /* the card is saved; its price can be fetched later */ } finally { onUsed(); }
   }
@@ -154,7 +154,7 @@ export default function Scanner({ keySet, onCard, onGone, onType, onUsed }: Prop
         <video ref={video} playsInline muted />
         {cam === 'on' && <><div className="guide" ref={frame}><i /><i /><i /><i /></div>{flash > 0 && <div className="flash" key={flash} />}<p className="tip">{auto ? 'Hold a card in the frame. It scans by itself.' : 'Line up a card, then tap the button.'}</p></>}
         {cam === 'starting' && <p className="msg">Starting the camera…</p>}
-        {cam === 'off' && <div className="msg"><h2>{keySet ? 'Camera not available' : 'Scanning is not set up yet'}</h2><p>{keySet ? (window.isSecureContext ? 'Allow camera access for this site in your browser settings, or use photos instead.' : 'The live camera needs a secure https address. Photos still work here.') : 'Add your CardSight API key on the server, then restart it. You can type cards in meanwhile.'}</p></div>}
+        {cam === 'off' && <div className="msg"><h2>{keySet ? 'Camera not available' : 'Scanning is not set up yet'}</h2><p>{keySet ? (window.isSecureContext ? 'Allow camera access for this site in your browser settings, or use photos instead.' : 'The live camera needs a secure https address. Photos still work here.') : 'Add your CardSight API key on the server, then restart it.'}</p></div>}
       </div>
       <div className="deck">
         <div className="ctl">
@@ -176,10 +176,11 @@ export default function Scanner({ keySet, onCard, onGone, onType, onUsed }: Prop
                 <div>
                   {i.state === 'busy' && <b>Reading card…</b>}
                   {i.state === 'error' && <b>{i.text}</b>}
-                  {i.state === 'none' && <><b>{i.text}</b><div className="btns"><button onClick={() => onType({ ...i.match?.card, photo: i.photo })}>Find or type it</button></div></>}
+                  {i.state === 'none' && <><b>{i.text}</b><div className="btns"><button onClick={() => onType({ ...i.match?.card, photo: i.photo })}>Manual Search</button></div></>}
                   {i.state === 'undone' && <b>Removed {c?.player}</b>}
                   {['added', 'version', 'same'].includes(i.state) && c && <><b>{c.player}</b><small>{[cardTitle(c), c.parallel, c.gradeCo && `${c.gradeCo} ${c.grade}`].filter(Boolean).join(' · ')}</small></>}
                   {i.state === 'added' && <small className="yes">{i.merged ? `You now have ${i.card!.qty}` : 'Added'}{i.card!.value !== null && ` · about ${money(i.card!.value)}`}</small>}
+                  {i.state === 'added' && i.card!.valueNote && <small className="basis">Based on {i.card!.valueNote}</small>}
                   {i.state === 'same' && <div className="btns"><small>Same card again?</small><button onClick={() => add(i.key, i.match!, i.match!.card!, i.photo)}>Add another copy</button></div>}
                   {i.state === 'version' && <div className="btns"><small>Added. Which version is it?</small>{i.match!.parallels.slice(0, 6).map((p) => <button key={p.id} onClick={() => pickVersion(i, p)}>{p.name}{p.numberedTo ? ` /${p.numberedTo}` : ''}</button>)}<button onClick={() => pickVersion(i, null)}>Base</button></div>}
                   {i.state === 'choose' && <><b>Which card is it?</b><div className="btns">{[i.match!.card!, ...i.match!.options].slice(0, 5).map((o, n) => <button key={n} onClick={() => add(i.key, n ? { ...i.match!, parallels: [] } : i.match!, o, i.photo)}>{o.player}<small>{cardTitle(o)}</small></button>)}<button onClick={() => onType({ photo: i.photo })}>None of these</button></div></>}

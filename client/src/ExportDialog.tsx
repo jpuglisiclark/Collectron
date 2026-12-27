@@ -32,13 +32,13 @@ export default function ExportDialog({ all, shown, onCard, onClose }: { all: Car
   }
   return (
     <dialog ref={dlg} className="sheet low" onCancel={(e) => { e.preventDefault(); onClose(); }} aria-labelledby="exT">
-      <div className="dh"><h2 id="exT">Export collection</h2><button onClick={onClose}>Close</button></div>
+      <div className="dh"><h2 id="exT">{all.length ? 'Export collection' : 'Import a collection'}</h2><button onClick={onClose}>Close</button></div>
       <div className="db opts">
         {shown.length > 0 && shown.length < all.length && <label className="tog"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Only the {shown.length} cards showing now</label>}
-        <button onClick={() => save('xlsx')} disabled={!all.length}>Excel workbook<small>Best for Excel, Numbers and Google Sheets</small></button>
-        <button onClick={() => save('csv')} disabled={!all.length}>CSV file<small>For other collection apps and marketplaces</small></button>
-        <button onClick={() => save('json')} disabled={!all.length}>JSON file<small>Can be loaded back in here. Without photos.</small></button>
-        <button onClick={() => file.current!.click()}>Import a JSON file<small>From here or from the earlier Card scanner page</small></button>
+        {all.length > 0 && <><button onClick={() => save('xlsx')}>Excel workbook<small>Best for Excel, Numbers and Google Sheets</small></button>
+        <button onClick={() => save('csv')}>CSV file<small>For other collection apps and marketplaces</small></button>
+        <button onClick={() => save('json')}>JSON file<small>Can be loaded back in here. Without photos.</small></button></>}
+        <button onClick={() => file.current!.click()}>Import a JSON file<small>From Collectron or the earlier Claude page</small></button>
         <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(f); }} />
         <p role="status">{msg}</p>
       </div>
